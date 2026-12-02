@@ -14,6 +14,18 @@ find_package(Threads REQUIRED)
 
 # The pool is a library; the example and tests link against it.
 add_library(thread_pool STATIC src/thread_pool.cpp)
+# Clang + GCC-built libstdc++ on MinGW-w64: libstdc++ defines the TLS
+# variables behind std::call_once (std::__once_call / __once_callable) with
+# emulated TLS, while clang defaults to native Windows TLS, so anything that
+# uses <future> fails to link. -femulated-tls makes clang reference the
+# emulated names. Turn off if you use clang with libc++ instead.
+if (WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang"
+    AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU")
+  option(THREAD_POOL_CLANG_EMULATED_TLS "Use -femulated-tls (clang + MinGW libstdc++)" ON)
+  if (THREAD_POOL_CLANG_EMULATED_TLS)
+    target_compile_options(thread_pool PUBLIC -femulated-tls)
+  endif()
+endif()
 target_include_directories(thread_pool PUBLIC ${PROJECT_SOURCE_DIR}/include)
 target_link_libraries(thread_pool PUBLIC Threads::Threads)
 

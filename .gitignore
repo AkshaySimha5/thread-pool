@@ -3,6 +3,7 @@ build/
 build-gcc/
 build-gcc-rel/
 build-clang/
+build-clang-rel/
 
 # Stray in-source CMake artifacts (if `cmake -S . -B .` is ever run by mistake instead of into a build dir)
 CMakeCache.txt

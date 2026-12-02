@@ -48,6 +48,13 @@ cmake --build build-clang -j
 .\build-clang\rooster.exe
 ```
 
+This Clang uses MinGW's GCC-built libstdc++. Anything that uses
+`std::future` then fails to link unless Clang is given `-femulated-tls`
+(see [Known cross-toolchain differences](#known-cross-toolchain-differences-not-bugs)).
+CMake adds the flag automatically; pass
+`-DTHREAD_POOL_CLANG_EMULATED_TLS=OFF` to disable it, for example when
+using Clang with libc++.
+
 ## Tests
 
 Tests are built by default (`-DTHREAD_POOL_BUILD_TESTS=OFF` to skip).
@@ -55,6 +62,7 @@ Tests are built by default (`-DTHREAD_POOL_BUILD_TESTS=OFF` to skip).
 ```powershell
 # Ninja builds (GCC / Clang)
 ctest --test-dir build-gcc --output-on-failure
+ctest --test-dir build-clang --output-on-failure
 # or run the binary directly
 .\build-gcc\thread_pool_test.exe
 
@@ -62,10 +70,13 @@ ctest --test-dir build-gcc --output-on-failure
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-### Sanitizers (Linux / WSL)
+### Sanitizers (not yet run by the author)
 
-Use a separate build directory per sanitizer. Not available with MSVC,
-and unreliable with mingw — use WSL or a Linux machine.
+`-DTHREAD_POOL_SANITIZE=thread|address|undefined` adds the matching
+`-fsanitize=` flag for GCC and Clang. All development so far has been on
+Windows, and these builds have not been run there. ThreadSanitizer is not
+available with MSVC and is unreliable with MinGW, so the intended route is
+WSL or a Linux machine; use a separate build directory per sanitizer.
 
 ```bash
 cmake -S . -B build-tsan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DTHREAD_POOL_SANITIZE=thread
@@ -73,11 +84,12 @@ cmake --build build-tsan
 ctest --test-dir build-tsan --output-on-failure
 ```
 
-`-DTHREAD_POOL_SANITIZE=` accepts `thread`, `address` or `undefined`.
-`ctest` loads `tsan.supp` automatically; it suppresses one known false
-positive in libstdc++'s `exception_ptr` handling (see the comments in
-that file). If you run the test binary directly under TSan, set
-`TSAN_OPTIONS=suppressions=tsan.supp` yourself.
+`tsan.supp` suppresses a report involving libstdc++'s `exception_ptr`
+handling that came up in an early Linux GCC 13 test run during
+development. It has not been reproduced on the author's machine, so
+re-check whether it is still needed before relying on it. `ctest` loads
+the file automatically; if you run the test binary directly under TSan,
+set `TSAN_OPTIONS=suppressions=tsan.supp` yourself.
 
 ## Benchmarks
 
@@ -104,8 +116,9 @@ cmake --build build --config Release -j
 ### Run
 
 ```powershell
-# Ninja builds
+# Ninja builds (GCC / Clang)
 .\build-gcc-rel\benchmarks\micro_bench.exe --benchmark_repetitions=5 --benchmark_report_aggregates_only=true
+.\build-clang-rel\benchmarks\micro_bench.exe --benchmark_repetitions=5 --benchmark_report_aggregates_only=true
 
 # MSVC
 .\build\benchmarks\Release\micro_bench.exe --benchmark_repetitions=5 --benchmark_report_aggregates_only=true
@@ -146,8 +159,8 @@ threads, so the benchmark thread's CPU time would be meaningless.
 
 - Release build, quiet machine, plugged in, high-performance power plan,
   other applications closed.
-- Read the `cv` row (coefficient of variation) in the aggregates. **Above
-  about 5%, treat that row as unreliable** and rerun or increase
+- Read the `cv` row (coefficient of variation) in the aggregates. **At 5%
+  or more, treat that row as unreliable** and rerun or increase
   `--benchmark_repetitions` / `--benchmark_min_time`.
 - With one submitting thread, use at most `hardware_concurrency() - 1`
   workers for a fair row; the largest worker count in the default sweep
@@ -156,8 +169,9 @@ threads, so the benchmark thread's CPU time would be meaningless.
   "win32"). mingw-w64's posix model uses winpthreads, whose mutexes and
   condition variables can behave very differently from MSVC's native
   ones, so compare toolchains before drawing conclusions.
-- Never compare absolute numbers across machines or toolchains; compare
-  ratios within one run.
+- Compare `ThreadPool` with `CvPool` within one toolchain's run. Absolute
+  numbers across machines or toolchains mostly reflect the platform's
+  synchronization primitives.
 
 ## Known cross-toolchain differences (not bugs)
 
@@ -173,3 +187,27 @@ threads, so the benchmark thread's CPU time would be meaningless.
   comparable, hashable and orderable, and says nothing about its printed
   form, so don't compare raw ID values across compilers. Use them only
   to distinguish threads within a single run.
+- **Clang + MinGW libstdc++ and `<future>`**: linking fails with
+  `undefined reference to std::__once_call` / `std::__once_callable`
+  (plus `IMAGE_REL_AMD64_SECREL` relocation errors). `std::future` uses
+  `std::call_once`, whose helper variables are thread-local. Clang
+  defaults to native Windows TLS, which is what the MinGW GCC-built
+  libstdc++ does not appear to provide for these symbols; compiling with
+  `-femulated-tls` fixes it. The first version of the pool had no futures,
+  which is why Clang built it without the flag. CMake now applies the flag
+  to the `thread_pool` target for Clang with a GNU-style frontend on
+  Windows.
+
+### Toolchain facts recorded for the published results
+
+Commands used to check them (PowerShell), with the results on the
+author's machine:
+
+```powershell
+g++ -v 2>&1 | Select-String "Thread model"
+"#include <version>" | clang++ -std=c++20 -x c++ -dM -E - | Select-String "^#define (_GLIBCXX_RELEASE|__GLIBCXX__|_LIBCPP_VERSION) "
+```
+
+- MinGW-w64 GCC 14.2.0: `Thread model: posix`
+- Clang 19.1.7: libstdc++ (`_GLIBCXX_RELEASE 14`, `__GLIBCXX__ 20240801`);
+  `_LIBCPP_VERSION` is not defined, so it is not using libc++
