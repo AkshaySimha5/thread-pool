@@ -4,10 +4,10 @@ A C++20 thread pool built from scratch, as a way to learn the language
 features, concurrency model and memory model that real pools are built on,
 and then to benchmark it honestly against established libraries.
 
-> Status: work in progress. The core pool, tests and a first benchmark
-> suite are done; work stealing and comparisons with other libraries are
-> planned (see [Roadmap](#roadmap)). Everything has so far been built and
-> run on one Windows 11 desktop only.
+> Status: work in progress. The core pool, tests and a benchmark suite
+> comparing five pool variants are done; work stealing and comparisons with
+> other libraries are planned (see [Roadmap](#roadmap)). Everything has so
+> far been built and run on one Windows 11 desktop only.
 
 ## Features
 
@@ -54,7 +54,11 @@ include/thread_pool/
 src/thread_pool.cpp
 examples/main.cpp          small demo (target: rooster)
 tests/                     dependency-free test runner (ctest)
-benchmarks/                Google Benchmark suite + baseline pool
+benchmarks/
+    micro_bench.cpp        Google Benchmark suite
+    baseline_pool.hpp      comparison pools: CvPool, StopCbPool and the
+                           wake-up experiments SkipNotifyPool, SpinPool
+    baseline_pool_test.cpp correctness test for the comparison pools (ctest)
 docs/build.md              build, test, sanitizer and benchmark commands
 tsan.supp                  ThreadSanitizer suppression file for the sanitizer
                            build option (not yet used by the author)
@@ -107,9 +111,22 @@ but have not been run yet.
   order, so the jthreads (which request stop and join) are torn down
   before the queue, mutex and condition variable they use. This also makes
   a constructor that fails partway clean up correctly.
-- **`condition_variable_any`** is used because it is the only condition
-  variable with a `stop_token`-aware `wait()`, which removes the
-  lost-wakeup race of a hand-rolled stop flag.
+- **`condition_variable_any`** is used because it is the only standard
+  condition variable with a `stop_token`-aware `wait()`, which removes the
+  lost-wakeup race of a hand-rolled stop flag. The alternative, used by
+  `StopCbPool` in the benchmarks, is a plain `condition_variable` plus a
+  `stop_callback` that locks the mutex briefly and then calls
+  `notify_all()`; the brief lock is what prevents a lost wakeup. On MSVC
+  the plain `condition_variable` is measurably faster (see
+  [Benchmarks](#benchmarks)), so adopting that design in `ThreadPool` is an
+  open decision.
+- **Skipping notifies is safe only under the queue mutex.** `SkipNotifyPool`
+  reads its sleeper count in the same critical section as the push. A
+  worker about to sleep then either sees the new task or is already
+  counted; extra notifies are possible, missing ones are not. Reading the
+  count outside the lock would be a data race (the test suite does not
+  detect it in plain runs; ThreadSanitizer is the intended tool, not yet
+  run).
 - **Cost per task** is at least two heap allocations (the `packaged_task`
   shared state and the `Task` model) plus one virtual call, by
   construction; this has not been profiled.
@@ -118,9 +135,21 @@ but have not been run yet.
 
 The suite measures the pool's own overhead using **empty tasks**, so it is
 a worst case for scheduling cost, not a model of real workloads. Each
-benchmark also runs against `CvPool`, an otherwise identical baseline built
-on `std::thread` + `std::condition_variable`, so effects of the
-`jthread`/`stop_token` design can be separated out. How to run: see
+benchmark runs against five pools that share the same single-mutex queue,
+`Task` type and `packaged_task` futures and differ only in thread and
+wake-up machinery:
+
+| Pool | Threads | Wake-up |
+|---|---|---|
+| `ThreadPool` (TP) | `std::jthread` | `condition_variable_any` with a stop token |
+| `CvPool` (CV) | `std::thread` | `condition_variable` + `bool` stop flag |
+| `StopCbPool` (SCB) | `std::jthread` | `condition_variable` + `stop_callback` |
+| `SkipNotifyPool` (Skip) | as SCB | as SCB, but `submit` notifies only if a worker is registered as sleeping |
+| `SpinPool` (Spin) | as SCB | as Skip, plus a worker polls the queue size for up to 1000 pause instructions before sleeping |
+
+Reading guide: if SCB matches CV and both differ from TP, the cost is
+`condition_variable_any`. Skip against SCB isolates the notify call; Spin
+against Skip isolates spinning. How to run: see
 [docs/build.md](docs/build.md#benchmarks).
 
 ### Setup
@@ -132,16 +161,157 @@ on `std::thread` + `std::condition_variable`, so effects of the
 - Toolchains, all Release builds: MSVC 19.51 (MSVC STL); MinGW-w64 GCC
   14.2.0 (posix thread model, libstdc++ 14); Clang 19.1.7 (libstdc++ 14,
   built with `-femulated-tls`)
-- Method: 5 repetitions, mean values; a single thread submits all tasks.
-  A warning sign marks values whose coefficient of variation is 5% or
-  more; treat those as unreliable.
+- Sessions:
+  - 2 December: three pools (TP, CV, SCB). Counter benchmark and
+    thread-per-task baseline (one run each); futures and round trip on
+    GCC and MSVC twice, on Clang once.
+  - 5 December: five pools, futures and round trip only. Each toolchain
+    twice: invocation 1 as normal, invocation 2 with
+    `--benchmark_enable_random_interleaving=true` (rows print in shuffled
+    order). MSVC also had two earlier invocations on 5 December from a
+    stale build without Skip and Spin; they are used only for the TP, CV
+    and SCB comparison.
+- Method: 5 repetitions per invocation, mean values; a single thread
+  submits all tasks (10,000 per iteration). A warning sign (⚠) marks values
+  whose coefficient of variation (cv) is 5% or more; treat those as
+  unreliable.
+- **Reproducibility rule:** cv measures spread inside one process only. A
+  result is stated as a finding below only if it held in more than one
+  separate invocation with cv under 5% on the rows compared. Single
+  invocations are observations.
 - Not controlled: no thread pinning, and the benchmark does not fix CPU
   boost or power settings.
-- Compare `ThreadPool` (TP) with `CvPool` (CV) *within* a toolchain.
-  Absolute numbers across toolchains mostly reflect the platform's mutex
-  and condition variable implementations.
+- Compare pools *within* an invocation. Absolute levels moved between days
+  (see below), and absolute numbers across toolchains mostly reflect the
+  platform's mutex and condition variable implementations.
 
-### Results
+### Results: 5 December (five pools, futures benchmark)
+
+Tasks per second, invocation 1 of each toolchain (higher is better).
+
+**MSVC**
+
+| Workers | TP | CV | SCB | Skip | Spin |
+|---|---|---|---|---|---|
+| 1 | 3.16M ⚠ | 6.37M | 6.19M | 6.37M | 6.27M |
+| 2 | 2.50M ⚠ | 5.38M | 3.44M ⚠ | 2.88M ⚠ | 2.97M ⚠ |
+| 4 | 923k ⚠ | 3.12M | 1.71M ⚠ | 1.40M ⚠ | 968k ⚠ |
+| 8 | 417k ⚠ | 427k ⚠ | 404k ⚠ | 398k ⚠ | 535k ⚠ |
+| 16 | 360k | 397k | 397k | 385k | 464k ⚠ |
+| 24 | 314k | 390k | 388k | 379k | 436k |
+
+**MinGW GCC**
+
+| Workers | TP | CV | SCB | Skip | Spin |
+|---|---|---|---|---|---|
+| 1 | 2.73M ⚠ | 1.43M | 1.52M | 1.42M | 1.39M |
+| 2 | 2.21M | 2.17M ⚠ | 2.19M ⚠ | 2.06M ⚠ | 1.91M ⚠ |
+| 4 | 458k ⚠ | 1.11M ⚠ | 992k ⚠ | 690k | 666k ⚠ |
+| 8 | 117k ⚠ | 175k ⚠ | 258k ⚠ | 154k ⚠ | 193k ⚠ |
+| 16 | 164k | 87.1k | 91.7k ⚠ | 91.0k | 100k |
+| 24 | 102k ⚠ | 87.0k | 91.1k | 91.4k | 101k |
+
+**Clang**
+
+| Workers | TP | CV | SCB | Skip | Spin |
+|---|---|---|---|---|---|
+| 1 | 2.78M | 2.26M ⚠ | 2.39M ⚠ | 2.72M | 2.64M |
+| 2 | 2.26M | 3.00M ⚠ | 3.42M | 2.91M | 2.93M |
+| 4 | 359k ⚠ | 1.44M ⚠ | 1.26M | 1.11M | 834k ⚠ |
+| 8 | 99.0k ⚠ | 321k ⚠ | 302k ⚠ | 320k ⚠ | 231k ⚠ |
+| 16 | 170k | 158k | 161k | 161k | 156k ⚠ |
+| 24 | 165k | 163k | 162k | 159k | 158k |
+
+**Idle round trip** (submit one task to a sleeping pool and wait), in µs,
+invocation 1 / invocation 2:
+
+| Toolchain, workers | TP | CV | SCB | Skip | Spin |
+|---|---|---|---|---|---|
+| MSVC, 1 | 0.82 / 0.92 ⚠ | 0.82 / 0.87 | 0.83 / 0.85 | 1.04 ⚠ / 0.88 | 0.60 ⚠ / 0.49 ⚠ |
+| MSVC, 4 | 8.66 ⚠ / 10.83 ⚠ | 10.11 ⚠ / 10.23 ⚠ | 9.32 ⚠ / 9.51 ⚠ | 11.79 ⚠ / 9.18 ⚠ | 1.61 ⚠ / 1.99 ⚠ |
+| GCC, 1 | 11.45 / 11.27 | 11.28 / 10.33 ⚠ | 11.72 / 10.74 | 12.07 ⚠ / 9.70 ⚠ | 9.76 / 9.52 ⚠ |
+| GCC, 4 | 11.29 ⚠ / 11.14 | 11.79 / 10.49 | 11.77 / 10.75 | 11.92 ⚠ / 10.73 ⚠ | 9.02 ⚠ / 8.09 ⚠ |
+| Clang, 1 | 9.02 / 11.10 ⚠ | 9.33 / 10.84 ⚠ | 8.80 ⚠ / 10.40 ⚠ | 8.26 ⚠ / 9.84 ⚠ | 7.70 / 9.19 ⚠ |
+| Clang, 4 | 8.01 ⚠ / 10.32 ⚠ | 9.09 ⚠ / 9.16 ⚠ | 10.48 ⚠ / 11.01 ⚠ | 6.73 ⚠ / 10.67 ⚠ | 5.57 / 7.66 ⚠ |
+
+### Results: reproducibility of the key comparisons
+
+Futures, tasks per second. "2 Dec" rows had three pools only.
+
+| Row | Invocation | TP | CV | SCB | Skip | Spin |
+|---|---|---|---|---|---|---|
+| MSVC, 24 workers | 2 Dec, 1 | 304k | 384k | 384k | | |
+| | 2 Dec, 2 | 305k | 384k | 386k | | |
+| | 5 Dec, 1 | 314k | 390k | 388k | 379k | 436k |
+| | 5 Dec, 2 | 330k ⚠ | 394k | 396k | 425k ⚠ | 424k |
+| MSVC, 1 worker | 2 Dec, 1 | 2.02M ⚠ | 6.62M | 6.52M | | |
+| | 2 Dec, 2 | 2.68M ⚠ | 6.56M | 6.62M | | |
+| | 5 Dec, 1 | 3.16M ⚠ | 6.37M | 6.19M | 6.37M | 6.27M |
+| | 5 Dec, 2 | 4.32M ⚠ | 6.18M ⚠ | 6.09M | 6.13M | 6.04M |
+| GCC, 24 workers | 2 Dec, 2 | 89.3k | 87.3k | 88.4k | | |
+| | 5 Dec, 1 | 102k ⚠ | 87.0k | 91.1k | 91.4k | 101k |
+| | 5 Dec, 2 | 120k ⚠ | 136k ⚠ | 92.9k | 93.2k | 106k |
+| Clang, 24 workers | 5 Dec, 1 | 165k | 163k | 162k | 159k | 158k |
+| | 5 Dec, 2 | 140k ⚠ | 120k ⚠ | 126k ⚠ | 123k ⚠ | 128k ⚠ |
+
+Two further MSVC invocations on 5 December (stale three-pool build) agree
+in direction with the MSVC rows: TP was slower than CV and SCB at 24
+workers (354k ⚠ and 326k ⚠ versus 401k and 421k, and 463k ⚠ and 507k ⚠).
+
+### Results: 2 December session (counter benchmark, thread per task)
+
+These two benchmarks were run once and have not been repeated.
+
+**Throughput, completion tracked by counter (tasks/sec)**
+
+| Workers | MSVC TP | MSVC CV | MSVC SCB | GCC TP | GCC CV | GCC SCB |
+|---|---|---|---|---|---|---|
+| 1 | 3.65M | 3.67M ⚠ | 3.40M | 2.56M ⚠ | 3.24M ⚠ | 2.72M |
+| 2 | 2.49M | 3.35M ⚠ | 2.26M ⚠ | 2.07M ⚠ | 2.67M ⚠ | 2.36M ⚠ |
+| 4 | 1.11M ⚠ | 2.29M ⚠ | 1.52M ⚠ | 408k ⚠ | 891k ⚠ | 888k ⚠ |
+| 8 | 429k | 398k ⚠ | 395k ⚠ | 92.4k ⚠ | 143k ⚠ | 202k ⚠ |
+| 16 | 373k ⚠ | 368k | 376k | 87.8k ⚠ | 92.1k | 90.0k |
+| 24 | 322k ⚠ | 361k | 368k | 100k ⚠ | 123k ⚠ | 90.7k |
+
+Clang was not run for this benchmark.
+
+**One OS thread created and joined per task:** MSVC 48.0 µs, GCC 58.5 µs ⚠.
+An earlier run on Clang measured 65.5 µs (not repeated).
+
+<details>
+<summary>2 December futures and round-trip tables (three pools)</summary>
+
+Latest of two invocations on MSVC and GCC; one invocation on Clang.
+
+| Workers | MSVC TP | MSVC CV | MSVC SCB | GCC TP | GCC CV | GCC SCB | Clang TP | Clang CV | Clang SCB |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | 2.68M ⚠ | 6.56M | 6.62M | 2.76M | 1.54M | 1.51M | 2.44M ⚠ | 1.98M | 1.65M ⚠ |
+| 2 | 2.21M ⚠ | 3.01M ⚠ | 3.20M ⚠ | 2.18M | 2.43M ⚠ | 1.95M ⚠ | 2.06M ⚠ | 1.90M ⚠ | 1.93M ⚠ |
+| 4 | 972k ⚠ | 1.36M ⚠ | 1.60M ⚠ | 689k | 1.28M ⚠ | 915k ⚠ | 455k ⚠ | 639k ⚠ | 432k ⚠ |
+| 8 | 385k | 412k ⚠ | 398k ⚠ | 156k ⚠ | 380k ⚠ | 219k ⚠ | 142k ⚠ | 105k ⚠ | 112k ⚠ |
+| 16 | 352k | 382k | 389k | 90.5k | 89.1k | 89.2k | 117k | 88.7k | 91.1k ⚠ |
+| 24 | 305k | 384k | 386k | 89.3k | 87.3k | 88.4k | 104k ⚠ | 95.7k ⚠ | 89.4k |
+
+Idle round trip, run 1 / run 2 (µs), 2 December:
+
+| Toolchain, workers | TP | CV | SCB |
+|---|---|---|---|
+| MSVC, 1 | 0.87 / 0.87 | 0.86 / 0.79 | 0.85 / 0.79 |
+| MSVC, 4 | 9.9 ⚠ / 9.7 ⚠ | 9.6 ⚠ / 5.9 ⚠ | 9.4 ⚠ / 6.2 ⚠ |
+| GCC, 1 | 9.2 ⚠ / 11.6 | 8.7 ⚠ / 12.0 | 12.1 / 8.1 ⚠ |
+| GCC, 4 | 9.2 ⚠ / 12.0 | 10.5 ⚠ / 9.8 ⚠ | 13.5 ⚠ / 10.5 ⚠ |
+| Clang, 1 (one run) | 15.0 ⚠ | 16.6 | 13.0 ⚠ |
+| Clang, 4 (one run) | 16.7 | 15.4 ⚠ | 12.0 ⚠ |
+
+</details>
+
+<details>
+<summary>Earliest two-pool run (superseded)</summary>
+
+Measured before `StopCbPool` existed. Several values differ substantially
+from later runs (for example MSVC TP at 1 worker with futures: 4.51M here
+versus 2.0M to 4.3M later), which is the run-to-run variation described in
+the findings.
 
 **Throughput, completion tracked by counter (tasks/sec)**
 
@@ -165,50 +335,93 @@ on `std::thread` + `std::condition_variable`, so effects of the
 | 16 | 355k ⚠ | 402k | 91.3k | 96.6k ⚠ | 167k | 167k |
 | 24 | 322k | 391k | 92.1k | 92.0k | 165k | 167k |
 
-**Idle round trip (submit one task to a sleeping pool and wait) and baseline**
+**Idle round trip and baseline**
 
 | Benchmark | MSVC TP | MSVC CV | GCC TP | GCC CV | Clang TP | Clang CV |
 |---|---|---|---|---|---|---|
 | 1 worker | 0.98 µs | 0.90 µs ⚠ | 10.9 µs | 10.7 µs | 9.0 µs | 8.4 µs ⚠ |
 | 4 workers | 11.1 µs ⚠ | 11.3 µs | 11.2 µs | 10.5 µs | 8.0 µs ⚠ | 9.2 µs ⚠ |
-| One OS thread created and joined per task | 50.5 µs ⚠ | | 48.6 µs | | 65.5 µs | |
+| Thread per task | 50.5 µs ⚠ | | 48.6 µs | | 65.5 µs | |
+
+</details>
 
 ### What the numbers show
 
-- **Throughput peaks with one worker and falls as workers are added, on all
-  three toolchains.** In the futures benchmark (whose 1- and 24-worker rows
-  are all stable), `ThreadPool` throughput drops from 1 to 24 workers by
-  14.0x on MSVC (0.22 to 3.1 µs per task), 18.5x on GCC (0.59 to 10.9 µs)
-  and 10.4x on Clang (0.58 to 6.1 µs).
-- - **At 24 workers the cost per task is nearly the same for both pool
-  variants within a toolchain** (futures: about 2.6 to 3.1 µs on MSVC, 10.9
-  on GCC, 6.0 on Clang). The floor therefore does not depend on
-  `condition_variable_any`, which points at something shared by both pools
-  such as the single queue lock and worker wake-ups. This is a hypothesis;
-  it has not been tested yet. GCC and Clang use the same libstdc++ and
-  thread model yet differ (10.9 versus 6.0 µs), so compiler code generation
-  or the `-femulated-tls` flag also appears to matter.
-- **A cold wake-up costs about 8 to 11 µs** wherever a worker really sleeps.
-  The MSVC 1-worker round trip is only about 1 µs; a plausible but untested
-  explanation is that the worker has not fully gone to sleep when the next
-  task arrives.
-- **A pool is much cheaper than a thread per task:** a thread costs 48.6 to
-  65.5 µs, against 7 to 11 µs for a cold round trip (4.6x to 7.2x) and well
-  under 1 µs per task at one worker under sustained load.
-- **`condition_variable_any` versus `condition_variable` depends on the
-  standard library, and at times on the compiler.** Looking only at rows
-  where both pools are stable:
-  - libstdc++ (GCC and Clang): `ThreadPool` is about 1.7x to 1.8x faster on
-    the counter benchmark at 16 to 24 workers; with futures at 16 to 24
-    workers the two are equal.
-  - MSVC: `CvPool` is 1.2x to 1.4x faster.
-  - At 1 worker with futures, GCC favours `ThreadPool` (1.17x) while Clang
-    favours `CvPool` (1.69x), even though both use the same libstdc++ and
-    thread model. So the compiler, or the `-femulated-tls` flag, matters
-    here as well as the library.
-- **Rows at 2 to 4 workers vary a lot between repetitions** and should not
-  be read. Possible cause, untested: thread placement across SMT siblings
-  and the two L3 domains.
+Findings marked *reproduced* held in more than one invocation on rows with
+cv under 5%.
+
+- **Throughput falls as workers are added, for every pool on every
+  toolchain.** On 5 December, invocation 1, with stable rows, cost per task
+  rose about 14x to 17x from 1 to 24 workers: MSVC about 0.16 to 2.3-2.6 µs,
+  GCC about 0.7 to 9.9-11.5 µs, Clang about 0.36 to 6.1-6.3 µs. This is
+  the main result and nothing tried so far changes it.
+- **Not calling `notify` when no worker sleeps changes nothing**
+  (*reproduced*, `SkipNotifyPool` against `StopCbPool`): at 16 to 24 workers
+  the two are within about 3% on MSVC, GCC and Clang. The notify call per
+  submit is not the floor.
+- **Spinning before sleeping gives a modest gain on MSVC and GCC and none
+  on Clang** (*reproduced*, `SpinPool` against `StopCbPool`, at 24 workers on
+  MSVC and at 16 to 24 on GCC, stable pairs only): 1.07x to 1.12x on MSVC
+  and 1.11x to 1.14x on GCC. On Clang all five pools are within a few
+  percent.
+- **Spinning shortens the idle round trip on every toolchain, most on
+  MSVC.** `SpinPool` has the lowest value in all 12 round-trip rows
+  (3 toolchains, 2 worker counts, 2 invocations), but most of those rows are
+  ⚠, so the size is uncertain. On MSVC it was about 0.5 to 0.6 µs against
+  0.8 to 0.9 µs at 1 worker, and 1.6 to 2.0 µs against 8.7 to 11.8 µs at 4
+  workers; on GCC and Clang the gain is about 15% to 40%. A plausible but
+  untested explanation for the difference: on GCC and Clang the benchmark
+  thread's own wait on the future takes so long that the worker's spin
+  window has expired before the next submit. Spinning burns CPU while the
+  queue is empty; that cost is not measured.
+- **On MSVC, `condition_variable_any` costs throughput** (*reproduced*).
+  `StopCbPool` matches `CvPool` at 1 and 24 workers in every invocation,
+  and both differ from `ThreadPool`. At 24 workers `ThreadPool` was slower
+  in all six MSVC invocations; on the rows where its cv was under 5% the
+  gap was about 1.24x to 1.26x. At 1 worker, `ThreadPool` managed 2.0M to
+  4.3M tasks per second (every row ⚠) against 6.0M to 6.7M for the plain
+  condition-variable pools, a gap of about 1.4x to 3.3x. A plausible but
+  unverified explanation is extra internal locking in MSVC's
+  `condition_variable_any`.
+- **On GCC and Clang the condition-variable type makes no stable
+  difference, but the 16 to 24 worker level is not stable either.** On GCC
+  most invocations sit at about 87k to 105k tasks per second (about 9.5 to
+  11.5 µs per task) for every pool. But `ThreadPool` at 16 workers measured
+  164k with cv under 5% in one invocation (the next, ⚠, measured 104k), and
+  on 5 December all five Clang pools sat at about 160k, against 89k to 117k
+  on 2 December. The same code reached different levels on different days,
+  and in one Clang invocation every pool did. A hypothesis, untested: where
+  the producer and workers land across the CPU's two L3 domains.
+- **A cold wake-up costs about 8 to 12 µs** in the non-spinning pools on 5
+  December (up to 17 µs on Clang on 2 December). The MSVC 1-worker round
+  trip is only about 0.8 to 0.9 µs; a plausible but untested explanation is
+  that the worker has not fully gone to sleep when the next task arrives.
+- **A pool is cheaper than a thread per task**, but less so with many
+  workers. A thread costs 48 to 59 µs (2 December). At 24 workers a pooled
+  task costs about 10 to 11 µs on GCC (about 5x cheaper), 6 µs on Clang and
+  2.3 to 2.6 µs on MSVC (about 18x to 21x cheaper). At one worker under
+  sustained load a task costs about 0.7 µs on GCC and 0.16 µs on MSVC
+  (plain condition-variable pools).
+- **Rows at 2 to 4 workers vary a lot and should not be read.** For example
+  MSVC `CvPool` at 4 workers was 3.12M tasks per second (cv 4%) in one
+  invocation and 1.73M ⚠ in the next. Same hypothesis as above, untested.
+
+#### Claims from earlier runs that did not hold
+
+- "`ThreadPool` is about 1.7x to 1.8x faster than `CvPool` on libstdc++ at 16
+  to 24 workers" (counter benchmark, earliest run): not seen on 2 December,
+  seen again for `ThreadPool` on GCC on 5 December (164k versus 87k) but not
+  in the next invocation, and on Clang on 5 December every pool, not just
+  `ThreadPool`, reached the higher level. It is a level that runs land on,
+  not a pool difference.
+- "At 1 worker with futures GCC favours `ThreadPool` while Clang favours
+  `CvPool`": the sign changes between invocations. Noise.
+- "GCC and Clang differ at 24 workers (10.9 versus 6.0 µs per task), so the
+  compiler or `-femulated-tls` matters": on 2 December both were about 10
+  to 11 µs, and on 5 December GCC was about 10 to 11 µs and Clang about 6
+  µs again. The difference follows the run, not demonstrably the compiler.
+- "At least 2x faster at 1 worker on MSVC" (earlier wording): the later
+  invocations show 1.4x to 3.3x.
 
 ### Caveats
 
@@ -221,23 +434,34 @@ on `std::thread` + `std::condition_variable`, so effects of the
   depends on how many workers are runnable versus sleeping.
 - Empty tasks only. Task granularity (how long a task must run before extra
   workers help) is not measured yet.
+- `SpinPool` spins up to 1000 pause instructions; that count was chosen
+  without tuning, and the CPU cost of spinning while idle is not measured.
 - Both MinGW-based toolchains use libstdc++ 14 with the posix thread model
   (in MinGW-w64 this goes through the pthread API, winpthreads), while MSVC
   uses its own STL. Differences between those two groups therefore mix the
   standard library and the synchronization layer; this has not been
   separated further.
-- The Clang run was built with `-femulated-tls` on every target. It may add
-  per-thread overhead (Clang's thread-per-task cost is higher than GCC's),
-  so Clang's absolute numbers are less comparable than the others.
+- The Clang runs were built with `-femulated-tls` on every target. It may
+  add per-thread overhead (Clang's thread-per-task cost was higher than
+  GCC's in the earlier run, 65.5 versus 48.6 µs, and was not repeated), so
+  Clang's absolute numbers are less comparable than the others.
+- The comparison pools in `benchmarks/baseline_pool.hpp` are benchmark
+  baselines, not production code (for example they do not reject `submit`
+  after shutdown). Their correctness is checked by `baseline_pool_test`,
+  including loops of immediate construct/destroy cycles and of single
+  submit-and-wait round trips that hang on a lost wakeup or a skipped
+  needed notify.
 
 ### Next experiments
 
-- A third baseline using `jthread` + `stop_callback` + plain
-  `condition_variable`, to test whether `condition_variable_any` is the
-  cost.
-- Task-granularity benchmark; notify only when a worker sleeps; spin before
-  sleeping; batched submit.
-- Thread pinning, to reduce the 2 to 4 worker noise.
+- Time the submit loop separately from completion, to tell a producer
+  stalled on the queue mutex from workers that cannot keep up. Then batched
+  submit and per-worker queues, depending on the answer.
+- Thread pinning, to test whether the unstable levels and the 2 to 4
+  worker noise come from placement across the two L3 domains.
+- Decide whether `ThreadPool` should switch to `stop_callback` plus a plain
+  `condition_variable` (MSVC gain: about 1.2x at 24 workers, more at 1).
+- Task-granularity benchmark (on hold).
 
 ## Roadmap
 
@@ -245,13 +469,15 @@ on `std::thread` + `std::condition_variable`, so effects of the
 - [x] `std::future` results, move-only `Task`, exception propagation
 - [x] `std::jthread` / `std::stop_token` shutdown, explicit `shutdown()`
 - [x] Tests passing on MSVC, MinGW-w64 GCC and Clang (Windows)
-- [x] Micro-benchmark harness with baseline pool
+- [x] Micro-benchmark harness with baseline pools
+- [x] `jthread` + `stop_callback` + plain `condition_variable` baseline
+- [x] Wake-up experiments: notify only when a worker sleeps (no effect),
+      spin before sleeping (modest effect)
 - [ ] Sanitizer runs (e.g. ThreadSanitizer via WSL); the build option exists
       but has not been run
-- [ ] `jthread` + `stop_callback` + plain `condition_variable` baseline
+- [ ] Producer-versus-worker diagnostic; batched submit
+- [ ] Thread pinning and placement experiment
 - [ ] Task-granularity benchmark
-- [ ] Wake-up cost experiments: notify only when a worker sleeps, spin
-      before sleeping, batched submit
 - [ ] Future-less `post()` and small-buffer storage in `Task`
 - [ ] Per-worker deques with work stealing (Chase-Lev), benchmarked on
       recursive fork-join workloads

@@ -59,6 +59,11 @@ using Clang with libc++.
 
 Tests are built by default (`-DTHREAD_POOL_BUILD_TESTS=OFF` to skip).
 
+| ctest name | What it checks | Built when |
+|---|---|---|
+| `thread_pool_test` | `ThreadPool`: results, exceptions, move-only arguments, concurrent submitters, drain on shutdown, submit after shutdown | always (unless tests are off) |
+| `baseline_pool_test` | `CvPool`, `StopCbPool`, `SkipNotifyPool` and `SpinPool`, the benchmark comparison pools: results, drain on destruction, repeated immediate construct/destroy, 5000 submit-and-wait round trips, and bursts with pauses (a lost wakeup or a skipped needed notify hangs; ctest enforces a 120 s timeout) | only with `-DTHREAD_POOL_BUILD_BENCHMARKS=ON` |
+
 ```powershell
 # Ninja builds (GCC / Clang)
 ctest --test-dir build-gcc --output-on-failure
@@ -69,6 +74,9 @@ ctest --test-dir build-clang --output-on-failure
 # MSVC (multi-config: name the configuration)
 ctest --test-dir build -C Release --output-on-failure
 ```
+
+`baseline_pool_test` takes about a second per toolchain; it is slower
+under a sanitizer.
 
 ### Sanitizers (not yet run by the author)
 
@@ -113,15 +121,38 @@ cmake -S . -B build -DTHREAD_POOL_BUILD_BENCHMARKS=ON
 cmake --build build --config Release -j
 ```
 
-### Run
+### Check, then run
+
+Run the tests first: a broken comparison pool would silently invalidate
+the comparison, and `baseline_pool_test` is built together with the
+benchmarks.
 
 ```powershell
 # Ninja builds (GCC / Clang)
+ctest --test-dir build-gcc-rel --output-on-failure
 .\build-gcc-rel\benchmarks\micro_bench.exe --benchmark_repetitions=5 --benchmark_report_aggregates_only=true
+
+ctest --test-dir build-clang-rel --output-on-failure
 .\build-clang-rel\benchmarks\micro_bench.exe --benchmark_repetitions=5 --benchmark_report_aggregates_only=true
 
 # MSVC
+ctest --test-dir build -C Release --output-on-failure
 .\build\benchmarks\Release\micro_bench.exe --benchmark_repetitions=5 --benchmark_report_aggregates_only=true
+```
+
+The futures and round-trip benchmarks have the most stable rows and run
+faster than the full suite (a few minutes with all five pools):
+
+```powershell
+.\build-gcc-rel\benchmarks\micro_bench.exe --benchmark_repetitions=5 --benchmark_report_aggregates_only=true --benchmark_filter="Futures|RoundTrip"
+```
+
+**Check that the binary is current.** If rows for a pool are missing, the
+executable is stale (for example after pulling new code without
+rebuilding). List what a binary contains with:
+
+```powershell
+.\build\benchmarks\Release\micro_bench.exe --benchmark_list_tests | findstr SpinPool
 ```
 
 Useful flags:
@@ -131,6 +162,7 @@ Useful flags:
 | `--benchmark_repetitions=N` | Repeat each benchmark N times; with `--benchmark_report_aggregates_only=true` prints mean / median / stddev / cv only |
 | `--benchmark_filter=REGEX` | Run a subset, e.g. `--benchmark_filter=RoundTrip` |
 | `--benchmark_min_time=0.5s` | Run each benchmark longer for steadier numbers |
+| `--benchmark_enable_random_interleaving=true` | Interleave repetitions of different benchmarks, which can reduce drift between pools measured minutes apart. Rows then print in shuffled order, and with aggregates-only nothing prints until the whole run finishes, so let it complete |
 | `--benchmark_out=results.json --benchmark_out_format=json` | Save machine-readable results |
 
 ### What is measured
@@ -146,11 +178,38 @@ work.
 | `BM_RoundTrip_Idle` | Submit one task to an idle (sleeping) pool and wait: wake-up latency |
 | `BM_ThreadPerTask` | Cost of creating and joining one OS thread; the reason pools exist |
 
-The throughput and round-trip benchmarks run against two pools:
-`thread_pool::ThreadPool` (`std::jthread` + `condition_variable_any`)
-and `bench::CvPool` (`std::thread` + `condition_variable`, the
-pre-`jthread` design), so differences between them are attributable to
-that one change.
+The throughput and round-trip benchmarks run against five pools that
+share the same single-mutex queue, `Task` type and `packaged_task`
+futures, and differ only in thread and wake-up machinery:
+
+| Pool | Threads | Wake-up |
+|---|---|---|
+| `thread_pool::ThreadPool` | `std::jthread` | `condition_variable_any` with a stop token |
+| `bench::CvPool` | `std::thread` | `condition_variable` + `bool` flag |
+| `bench::StopCbPool` | `std::jthread` | `condition_variable` + `stop_callback` |
+| `bench::SkipNotifyPool` | as `StopCbPool` | as `StopCbPool`, but `submit` notifies only if a worker is registered as sleeping |
+| `bench::SpinPool` | as `StopCbPool` | as `SkipNotifyPool`, plus a worker polls an atomic copy of the queue size for up to 1000 pause instructions before sleeping |
+
+How to read a comparison:
+
+- `StopCbPool` close to `CvPool`, both different from `ThreadPool`: the
+  cost is `condition_variable_any`.
+- `StopCbPool` close to `ThreadPool`, both different from `CvPool`: the
+  cost is the `jthread` / stop-token machinery.
+- `SkipNotifyPool` against `StopCbPool`: the effect of skipping the notify
+  call when no worker sleeps.
+- `SpinPool` against `SkipNotifyPool`: the effect of spinning before
+  sleeping (it burns CPU while the queue is empty; that cost is not
+  measured).
+- All close: that factor does not matter for the workload.
+
+`StopCbPool`'s stop callback takes the pool mutex for an instant before
+calling `notify_all()`. That prevents a lost wakeup: a worker that has
+evaluated its wait predicate but not yet blocked still holds the mutex, so
+the callback cannot notify until the worker is actually waiting.
+`SkipNotifyPool` and `SpinPool` keep the sleeper count under the same
+mutex as the queue and read it in the same critical section as the push;
+reading it outside the lock would be a data race.
 
 All benchmarks use real (wall-clock) time: the work happens on worker
 threads, so the benchmark thread's CPU time would be meaningless.
@@ -162,6 +221,13 @@ threads, so the benchmark thread's CPU time would be meaningless.
 - Read the `cv` row (coefficient of variation) in the aggregates. **At 5%
   or more, treat that row as unreliable** and rerun or increase
   `--benchmark_repetitions` / `--benchmark_min_time`.
+- `cv` only measures spread inside one run of the program. Results can
+  also shift between separate invocations and between days (for example
+  1.75M versus 2.76M tasks/sec for the same row, each with cv around 2%,
+  or a whole toolchain moving from about 90k to about 160k tasks/sec at 24
+  workers). **Run each benchmark at least twice in separate invocations**,
+  compare pools only within the same invocation, and only trust differences
+  that appear in both.
 - With one submitting thread, use at most `hardware_concurrency() - 1`
   workers for a fair row; the largest worker count in the default sweep
   oversubscribes the CPU.
@@ -169,7 +235,7 @@ threads, so the benchmark thread's CPU time would be meaningless.
   "win32"). mingw-w64's posix model uses winpthreads, whose mutexes and
   condition variables can behave very differently from MSVC's native
   ones, so compare toolchains before drawing conclusions.
-- Compare `ThreadPool` with `CvPool` within one toolchain's run. Absolute
+- Compare the pools with each other within one toolchain's run. Absolute
   numbers across machines or toolchains mostly reflect the platform's
   synchronization primitives.
 

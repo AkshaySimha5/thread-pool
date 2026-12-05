@@ -15,8 +15,23 @@ FetchContent_MakeAvailable(benchmark)
 add_executable(micro_bench micro_bench.cpp)
 target_link_libraries(micro_bench PRIVATE thread_pool benchmark::benchmark)
 
-if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-  target_compile_options(micro_bench PRIVATE -Wall -Wextra -Wconversion -Wsign-conversion)
-elseif (CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
-  target_compile_options(micro_bench PRIVATE /permissive- /W4)
+set(_bench_targets micro_bench)
+
+# The baseline pools are only useful if they are correct.
+if (THREAD_POOL_BUILD_TESTS)
+  add_executable(baseline_pool_test baseline_pool_test.cpp)
+  target_link_libraries(baseline_pool_test PRIVATE thread_pool)
+  add_test(NAME baseline_pool_test COMMAND baseline_pool_test)
+  set_tests_properties(baseline_pool_test PROPERTIES
+    TIMEOUT 120
+    ENVIRONMENT "TSAN_OPTIONS=suppressions=${PROJECT_SOURCE_DIR}/tsan.supp")
+  list(APPEND _bench_targets baseline_pool_test)
 endif()
+
+foreach(t IN LISTS _bench_targets)
+  if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(${t} PRIVATE -Wall -Wextra -Wconversion -Wsign-conversion)
+  elseif (CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+    target_compile_options(${t} PRIVATE /permissive- /W4)
+  endif()
+endforeach()

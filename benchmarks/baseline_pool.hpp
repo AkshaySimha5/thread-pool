@@ -1,21 +1,45 @@
 #pragma once
-// Baseline for A/B comparison: the SAME design as thread_pool::ThreadPool
-// (single mutex + queue, detail::Task, packaged_task futures) but built on
-// std::thread + std::condition_variable + a plain bool stop flag, i.e. the
-// pre-jthread design. Any throughput/latency difference between this and
-// ThreadPool is therefore attributable to jthread/stop_token/condition_variable_any.
+// Baselines for A/B/C comparison against thread_pool::ThreadPool. All three
+// share the same design (single mutex + queue, detail::Task, packaged_task
+// futures); only the thread / wake-up machinery differs:
+//
+//   ThreadPool   std::jthread  + stop_token-aware condition_variable_any
+//   CvPool       std::thread   + plain condition_variable + bool stop flag
+//   StopCbPool   std::jthread  + stop_callback + plain condition_variable
+//   SkipNotifyPool / SpinPool: wake-up experiments on top of StopCbPool (below)
+//
+// Reading the results:
+//   StopCbPool ~ CvPool, both differ from ThreadPool  -> condition_variable_any is the cost
+//   StopCbPool ~ ThreadPool, both differ from CvPool  -> jthread / stop_token machinery
+//   all three similar                                 -> neither matters here
+//
+// These pools are benchmark baselines, not production code: they do not
+// reject submit() after shutdown, which the benchmarks never do.
+#include <atomic>
 #include <condition_variable>
 #include <cstddef>
 #include <future>
 #include <mutex>
 #include <queue>
+#include <stop_token>
 #include <thread>
 #include <type_traits>
 #include <vector>
 
 #include "thread_pool/detail/task.hpp"
 
+#if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
+#include <intrin.h>
+#define BENCH_CPU_RELAX() _mm_pause()
+#elif defined(__x86_64__) || defined(__i386__)
+#define BENCH_CPU_RELAX() __builtin_ia32_pause()
+#else
+#define BENCH_CPU_RELAX() ((void)0)
+#endif
+
 namespace bench {
+
+using thread_pool::detail::Task;
 
 class CvPool {
 public:
@@ -40,7 +64,7 @@ public:
         auto fut = pt.get_future();
         {
             std::lock_guard<std::mutex> lock(m_);
-            q_.push(thread_pool::detail::Task(std::move(pt)));
+            q_.push(Task(std::move(pt)));
         }
         cv_.notify_one();
         return fut;
@@ -49,7 +73,7 @@ public:
 private:
     void loop() {
         while (true) {
-            thread_pool::detail::Task t;
+            Task t;
             {
                 std::unique_lock<std::mutex> lock(m_);
                 cv_.wait(lock, [this] { return stop_ || !q_.empty(); });
@@ -61,11 +85,163 @@ private:
         }
     }
 
-    std::queue<thread_pool::detail::Task> q_;
+    std::queue<Task> q_;
     std::mutex m_;
     std::condition_variable cv_;
     bool stop_ = false;
     std::vector<std::thread> workers_;
 };
+
+class StopCbPool {
+public:
+    explicit StopCbPool(std::size_t n) {
+        workers_.reserve(n);
+        for (std::size_t i = 0; i < n; ++i)
+            workers_.emplace_back([this](std::stop_token st) { loop(st); });
+    }
+    ~StopCbPool() {
+        for (auto& w : workers_) w.request_stop();  // runs each worker's stop_callback
+        for (auto& w : workers_) {
+            if (w.joinable()) w.join();
+        }
+    }
+    StopCbPool(const StopCbPool&) = delete;
+    StopCbPool& operator=(const StopCbPool&) = delete;
+
+    template <typename F>
+    auto submit(F&& f) -> std::future<std::invoke_result_t<std::decay_t<F>>> {
+        using R = std::invoke_result_t<std::decay_t<F>>;
+        std::packaged_task<R()> pt(std::forward<F>(f));
+        auto fut = pt.get_future();
+        {
+            std::lock_guard<std::mutex> lock(m_);
+            q_.push(Task(std::move(pt)));
+        }
+        cv_.notify_one();
+        return fut;
+    }
+
+private:
+    void loop(std::stop_token st) {
+        // A plain condition_variable cannot observe a stop_token, so wake the
+        // sleepers ourselves when stop is requested. The empty critical
+        // section is what prevents a lost wakeup: a worker that has already
+        // evaluated its predicate (false) but not yet blocked still HOLDS
+        // m_, so this callback cannot get past the lock - and therefore
+        // cannot notify - until that worker is actually waiting.
+        std::stop_callback wake(st, [this] {
+            { std::lock_guard<std::mutex> lock(m_); }
+            cv_.notify_all();
+        });
+
+        while (true) {
+            Task t;
+            {
+                std::unique_lock<std::mutex> lock(m_);
+                cv_.wait(lock, [&] { return st.stop_requested() || !q_.empty(); });
+                if (q_.empty()) return;  // predicate true + empty => stop requested and drained
+                t = std::move(q_.front());
+                q_.pop();
+            }  // lock released here, before `wake` is destroyed on return
+            t();
+        }
+    }
+
+    std::queue<Task> q_;
+    std::mutex m_;
+    std::condition_variable cv_;
+    // Last member: jthreads are destroyed (stop + join) before the state they use.
+    std::vector<std::jthread> workers_;
+};
+
+// Wake-up experiments, built on StopCbPool's design (jthread + stop_callback +
+// plain condition_variable) so each change is measured against StopCbPool.
+//
+//   kSkipNotify  submit() calls notify_one() only if some worker is registered
+//                as sleeping (sleepers_ > 0). Both sleepers_ and the queue are
+//                guarded by m_, and submit() reads sleepers_ in the SAME
+//                critical section as the push, so a worker that is about to
+//                sleep either sees the new task or is already counted.
+//                Over-notifying is possible (a notified worker stays counted
+//                until it reacquires m_); under-notifying is not.
+//   kSpin        before sleeping, a worker polls an atomic mirror of the queue
+//                size for up to kSpin cpu-relax iterations without taking the
+//                lock. Spinners are not counted in sleepers_, so submit()
+//                skips the notify when everyone is busy or spinning.
+template <bool kSkipNotify, unsigned kSpin>
+class WakePool {
+public:
+    explicit WakePool(std::size_t n) {
+        workers_.reserve(n);
+        for (std::size_t i = 0; i < n; ++i)
+            workers_.emplace_back([this](std::stop_token st) { loop(st); });
+    }
+    ~WakePool() {
+        for (auto& w : workers_) w.request_stop();
+        for (auto& w : workers_) {
+            if (w.joinable()) w.join();
+        }
+    }
+    WakePool(const WakePool&) = delete;
+    WakePool& operator=(const WakePool&) = delete;
+
+    template <typename F>
+    auto submit(F&& f) -> std::future<std::invoke_result_t<std::decay_t<F>>> {
+        using R = std::invoke_result_t<std::decay_t<F>>;
+        std::packaged_task<R()> pt(std::forward<F>(f));
+        auto fut = pt.get_future();
+        bool wake;
+        {
+            std::lock_guard<std::mutex> lock(m_);
+            q_.push(Task(std::move(pt)));
+            qsize_.store(q_.size(), std::memory_order_relaxed);
+            wake = !kSkipNotify || sleepers_ > 0;
+        }
+        if (wake) cv_.notify_one();
+        return fut;
+    }
+
+private:
+    void loop(std::stop_token st) {
+        std::stop_callback wake(st, [this] {
+            { std::lock_guard<std::mutex> lock(m_); }
+            cv_.notify_all();
+        });
+
+        while (true) {
+            if constexpr (kSpin > 0) {
+                for (unsigned i = 0; i < kSpin; ++i) {
+                    if (qsize_.load(std::memory_order_relaxed) != 0 || st.stop_requested()) break;
+                    BENCH_CPU_RELAX();
+                }
+            }
+            Task t;
+            {
+                std::unique_lock<std::mutex> lock(m_);
+                if (q_.empty()) {
+                    ++sleepers_;
+                    cv_.wait(lock, [&] { return st.stop_requested() || !q_.empty(); });
+                    --sleepers_;
+                    if (q_.empty()) return;  // stop requested and drained
+                }
+                t = std::move(q_.front());
+                q_.pop();
+                qsize_.store(q_.size(), std::memory_order_relaxed);
+            }
+            t();
+        }
+    }
+
+    std::queue<Task> q_;
+    std::mutex m_;
+    std::condition_variable cv_;
+    std::size_t sleepers_ = 0;               // guarded by m_
+    std::atomic<std::size_t> qsize_{0};      // mirror of q_.size() for spinning
+    // Last member: jthreads are destroyed (stop + join) before the state they use.
+    std::vector<std::jthread> workers_;
+};
+
+using SkipNotifyPool = WakePool<true, 0>;     // StopCbPool + notify only if a worker sleeps
+using SpinPool = WakePool<true, 1000>;        // ... + spin up to 1000 pauses before sleeping
 
 }  // namespace bench

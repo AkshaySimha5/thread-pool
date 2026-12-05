@@ -83,13 +83,25 @@ void BM_ThreadPerTask(benchmark::State& state) {
 
 using thread_pool::ThreadPool;
 using bench::CvPool;
+using bench::StopCbPool;
+using bench::SkipNotifyPool;
+using bench::SpinPool;
 
 BENCHMARK_TEMPLATE(BM_Throughput_Counter, ThreadPool)->Apply(ThreadArgs)->UseRealTime();
 BENCHMARK_TEMPLATE(BM_Throughput_Counter, CvPool)->Apply(ThreadArgs)->UseRealTime();
+BENCHMARK_TEMPLATE(BM_Throughput_Counter, StopCbPool)->Apply(ThreadArgs)->UseRealTime();
+BENCHMARK_TEMPLATE(BM_Throughput_Counter, SkipNotifyPool)->Apply(ThreadArgs)->UseRealTime();
+BENCHMARK_TEMPLATE(BM_Throughput_Counter, SpinPool)->Apply(ThreadArgs)->UseRealTime();
 BENCHMARK_TEMPLATE(BM_Throughput_Futures, ThreadPool)->Apply(ThreadArgs)->UseRealTime();
 BENCHMARK_TEMPLATE(BM_Throughput_Futures, CvPool)->Apply(ThreadArgs)->UseRealTime();
+BENCHMARK_TEMPLATE(BM_Throughput_Futures, StopCbPool)->Apply(ThreadArgs)->UseRealTime();
+BENCHMARK_TEMPLATE(BM_Throughput_Futures, SkipNotifyPool)->Apply(ThreadArgs)->UseRealTime();
+BENCHMARK_TEMPLATE(BM_Throughput_Futures, SpinPool)->Apply(ThreadArgs)->UseRealTime();
 BENCHMARK_TEMPLATE(BM_RoundTrip_Idle, ThreadPool)->Arg(1)->Arg(4)->UseRealTime();
 BENCHMARK_TEMPLATE(BM_RoundTrip_Idle, CvPool)->Arg(1)->Arg(4)->UseRealTime();
+BENCHMARK_TEMPLATE(BM_RoundTrip_Idle, StopCbPool)->Arg(1)->Arg(4)->UseRealTime();
+BENCHMARK_TEMPLATE(BM_RoundTrip_Idle, SkipNotifyPool)->Arg(1)->Arg(4)->UseRealTime();
+BENCHMARK_TEMPLATE(BM_RoundTrip_Idle, SpinPool)->Arg(1)->Arg(4)->UseRealTime();
 BENCHMARK(BM_ThreadPerTask)->UseRealTime();
 
 BENCHMARK_MAIN();
