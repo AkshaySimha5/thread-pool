@@ -196,10 +196,18 @@ public:
             q_.push(Task(std::move(pt)));
             qsize_.store(q_.size(), std::memory_order_relaxed);
             wake = !kSkipNotify || sleepers_ > 0;
+            ++submits_;
+            if (wake) ++notifies_;
         }
         if (wake) cv_.notify_one();
         return fut;
     }
+
+    // Diagnostics for the benchmark: how many submits called notify_one().
+    // Both counters are written only by submit(), so reading them from the
+    // (single) submitting thread is race-free; workers never touch them.
+    std::size_t submit_count() const noexcept { return submits_; }
+    std::size_t notify_count() const noexcept { return notifies_; }
 
 private:
     void loop(std::stop_token st) {
@@ -236,6 +244,8 @@ private:
     std::mutex m_;
     std::condition_variable cv_;
     std::size_t sleepers_ = 0;               // guarded by m_
+    std::size_t submits_ = 0;                // written under m_ by submit()
+    std::size_t notifies_ = 0;               // written under m_ by submit()
     std::atomic<std::size_t> qsize_{0};      // mirror of q_.size() for spinning
     // Last member: jthreads are destroyed (stop + join) before the state they use.
     std::vector<std::jthread> workers_;

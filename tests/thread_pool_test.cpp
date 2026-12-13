@@ -7,6 +7,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "thread_pool/thread_pool.hpp"
@@ -124,6 +125,41 @@ void futures_valid_after_shutdown() {
     CHECK(f.get() == 5);  // accepted task ran before workers exited
 }
 
+// The three stress loops below mirror benchmarks/baseline_pool_test.cpp, so
+// ThreadPool is checked at least as hard as the comparison pools. A lost
+// wakeup or a missed stop request hangs them; ctest enforces a timeout.
+
+void construct_destroy_loop() {
+    // Workers may not have reached their wait yet when stop is requested.
+    for (int i = 0; i < 300; ++i) {
+        ThreadPool pool(4);
+    }
+    // Destroy right after a single submit, with sleepers around.
+    std::atomic<int> n{0};
+    for (int i = 0; i < 200; ++i) {
+        ThreadPool pool(2);
+        pool.submit([&n] { ++n; });
+    }
+    CHECK(n == 200);
+}
+
+void round_trip_loop() {
+    // Submit one task and wait, many times: every task must wake a worker.
+    ThreadPool pool(3);
+    for (int i = 0; i < 5000; ++i) CHECK(pool.submit([i] { return i; }).get() == i);
+}
+
+void bursts_with_pauses() {
+    // Workers alternate between busy and asleep.
+    ThreadPool pool(4);
+    for (int round = 0; round < 200; ++round) {
+        std::vector<std::future<int>> fs;
+        for (int i = 0; i < 20; ++i) fs.push_back(pool.submit([i] { return i; }));
+        for (int i = 0; i < 20; ++i) CHECK(fs[static_cast<std::size_t>(i)].get() == i);
+        if (round % 20 == 0) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+}
+
 void zero_threads_rejected() {
     bool threw = false;
     try { ThreadPool pool(0); } catch (const std::invalid_argument&) { threw = true; }
@@ -142,5 +178,8 @@ int main() {
     submit_after_shutdown_throws();
     shutdown_is_idempotent();
     futures_valid_after_shutdown();
+    construct_destroy_loop();
+    round_trip_loop();
+    bursts_with_pauses();
     std::cout << "all tests passed\n";
 }

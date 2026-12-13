@@ -7,7 +7,9 @@
 // meaningless. Build with -DCMAKE_BUILD_TYPE=Release (or --config Release).
 #include <benchmark/benchmark.h>
 
+#include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <future>
 #include <thread>
@@ -34,8 +36,10 @@ void ThreadArgs(benchmark::internal::Benchmark* b) {
 // how much it would save).
 template <typename Pool>
 void BM_Throughput_Counter(benchmark::State& state) {
-    Pool pool(static_cast<std::size_t>(state.range(0)));
+    // Declared BEFORE the pool, so it outlives the workers: the last task may
+    // still be inside notify_one() after the benchmark thread has seen 0.
     std::atomic<int> remaining{0};
+    Pool pool(static_cast<std::size_t>(state.range(0)));
     for (auto _ : state) {
         remaining.store(kBatch, std::memory_order_relaxed);
         for (int i = 0; i < kBatch; ++i) {
@@ -49,21 +53,45 @@ void BM_Throughput_Counter(benchmark::State& state) {
 }
 
 // Throughput, collecting and waiting on every future (what a typical user does).
+//
+// Extra counters (diagnostics, see README "Next experiments"):
+//   submit_share  fraction of the wall time spent in the submit loop, versus
+//                 waiting for the futures. Close to 1 means the producer is the
+//                 bottleneck (the workers keep up with whatever it submits).
+//   notify_share  pools that can skip notify only: fraction of submits that
+//                 called notify_one().
 template <typename Pool>
 void BM_Throughput_Futures(benchmark::State& state) {
+    using clock = std::chrono::steady_clock;
     Pool pool(static_cast<std::size_t>(state.range(0)));
     std::vector<std::future<void>> futs;
     futs.reserve(kBatch);
+    clock::duration submit_time{}, total_time{};
     for (auto _ : state) {
         futs.clear();
+        const auto t0 = clock::now();
         for (int i = 0; i < kBatch; ++i) futs.push_back(pool.submit([] {}));
+        const auto t1 = clock::now();
         for (auto& f : futs) f.get();
+        const auto t2 = clock::now();
+        submit_time += t1 - t0;
+        total_time += t2 - t0;
     }
     state.SetItemsProcessed(state.iterations() * kBatch);
+    if (total_time.count() > 0) {
+        state.counters["submit_share"] =
+            static_cast<double>(submit_time.count()) / static_cast<double>(total_time.count());
+    }
+    if constexpr (requires { pool.notify_count(); }) {
+        if (pool.submit_count() > 0) {
+            state.counters["notify_share"] =
+                static_cast<double>(pool.notify_count()) / static_cast<double>(pool.submit_count());
+        }
+    }
 }
 
 // Round trip on an otherwise IDLE pool: submit one empty task, wait for it.
-// Dominated by waking a sleeping worker (futex wake + scheduler latency), so
+// Dominated by waking a sleeping worker (OS wake-up + scheduler latency), so
 // it is the number most sensitive to the condition-variable implementation.
 template <typename Pool>
 void BM_RoundTrip_Idle(benchmark::State& state) {

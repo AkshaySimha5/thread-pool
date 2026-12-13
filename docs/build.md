@@ -61,7 +61,7 @@ Tests are built by default (`-DTHREAD_POOL_BUILD_TESTS=OFF` to skip).
 
 | ctest name | What it checks | Built when |
 |---|---|---|
-| `thread_pool_test` | `ThreadPool`: results, exceptions, move-only arguments, concurrent submitters, drain on shutdown, submit after shutdown | always (unless tests are off) |
+| `thread_pool_test` | `ThreadPool`: results, exceptions, move-only arguments, concurrent submitters, drain on shutdown, submit after shutdown, plus the same stress loops as `baseline_pool_test` (repeated construct/destroy, 5000 round trips, bursts with pauses; ctest enforces a 120 s timeout) | always (unless tests are off) |
 | `baseline_pool_test` | `CvPool`, `StopCbPool`, `SkipNotifyPool` and `SpinPool`, the benchmark comparison pools: results, drain on destruction, repeated immediate construct/destroy, 5000 submit-and-wait round trips, and bursts with pauses (a lost wakeup or a skipped needed notify hangs; ctest enforces a 120 s timeout) | only with `-DTHREAD_POOL_BUILD_BENCHMARKS=ON` |
 
 ```powershell
@@ -182,7 +182,7 @@ work.
 | Benchmark | Measures |
 |---|---|
 | `BM_Throughput_Counter` | Tasks/sec, completion tracked with an atomic counter |
-| `BM_Throughput_Futures` | Tasks/sec, every future collected and waited on |
+| `BM_Throughput_Futures` | Tasks/sec, every future collected and waited on. Also reports `submit_share` (fraction of the time spent in the submit loop; near 1 means the submitting thread is the bottleneck) and, for `SkipNotifyPool` / `SpinPool`, `notify_share` (fraction of submits that called `notify_one()`) |
 | `BM_RoundTrip_Idle` | Submit one task to an idle (sleeping) pool and wait: wake-up latency |
 | `BM_ThreadPerTask` | Cost of creating and joining one OS thread; the reason pools exist |
 

@@ -175,6 +175,12 @@ against Skip isolates spinning. How to run: see
     order). MSVC also had two earlier invocations on 5 December from a
     stale build without Skip and Spin; they are used only for the TP, CV
     and SCB comparison.
+  - 13 December: five pools, futures benchmark only, with two new
+    counters (`submit_share`, `notify_share`, see below). Fresh builds of
+    the current code; each toolchain twice, strictly one process at a
+    time, in the order GCC, Clang, MSVC, GCC, Clang, MSVC (15:21 to
+    15:34). Run from a Claude Code session on the same machine; the
+    machine was not otherwise controlled.
 - Raw output of every session is in [docs/results/](docs/results/); the
   tables below were copied from those files.
 - **Runs that overlapped with another benchmark run.** The timestamps in
@@ -257,6 +263,45 @@ invocation 1 / invocation 2. Clang invocation 2 is contaminated (†, see
 | GCC, 4 | 11.29 ⚠ / 11.14 | 11.79 / 10.49 | 11.77 / 10.75 | 11.92 ⚠ / 10.73 ⚠ | 9.02 ⚠ / 8.09 ⚠ |
 | Clang, 1 | 9.02 / 11.10 ⚠ † | 9.33 / 10.84 ⚠ † | 8.80 ⚠ / 10.40 ⚠ † | 8.26 ⚠ / 9.84 ⚠ † | 7.70 / 9.19 ⚠ † |
 | Clang, 4 | 8.01 ⚠ / 10.32 ⚠ † | 9.09 ⚠ / 9.16 ⚠ † | 10.48 ⚠ / 11.01 ⚠ † | 6.73 ⚠ / 10.67 ⚠ † | 5.57 / 7.66 ⚠ † |
+
+### Results: 13 December (where the time goes)
+
+`BM_Throughput_Futures` now reports two extra counters:
+
+- `submit_share`: the fraction of wall time spent in the submit loop, as
+  opposed to waiting for the futures afterwards. Close to 1 means the
+  workers finish almost as soon as the last `submit` returns, so the
+  submitting thread sets the pace.
+- `notify_share` (`SkipNotifyPool` and `SpinPool` only): the fraction of
+  submits that called `notify_one()`.
+
+**`submit_share`**, range over the five pools and both invocations:
+
+| Workers | GCC | Clang | MSVC |
+|---|---|---|---|
+| 1 | 0.25 to 0.30 (TP 0.64 to 0.65 ⚠) | 0.26 to 0.37 (TP 0.63 to 0.68 ⚠) | 0.59 to 0.73 (TP 0.87) |
+| 4 | 0.92 to 0.98 | 0.94 to 0.97 | 0.92 to 0.95 |
+| 16 and 24 | 0.99 | 0.99 | 0.965 to 0.977 |
+
+**`notify_share` of `SkipNotifyPool`**, both invocations:
+
+| Workers | GCC | Clang | MSVC |
+|---|---|---|---|
+| 1 | about 0.2% | about 0.2% | 0.6% to 0.7% |
+| 2 | about 0.3% | about 0.4% | 1.9% to 2.1% |
+| 4 | 28% to 43% ⚠ | 44% | 75% to 76% |
+| 8 | 84% to 87% | 92% to 94% | 99.9% |
+| 16 | 100% | 99.9% to 100% | 100% |
+| 24 | 100% | 100% | 100% |
+
+**Futures throughput at 24 workers**, tasks per second, invocation 1 /
+invocation 2:
+
+| Toolchain | TP | CV | SCB | Skip | Spin |
+|---|---|---|---|---|---|
+| GCC | 93.1k / 90.3k | 93.9k / 91.7k | 94.1k / 92.5k | 93.8k / 93.1k | 159k / 153k |
+| Clang | 90.3k / 111k ⚠ | 162k / 90.7k | 88.7k / 90.8k | 90.4k / 91.4k | 102k / 104k |
+| MSVC | 320k / 313k | 408k / 551k | 405k / 384k | 399k / 382k | 411k / 402k |
 
 ### Results: reproducibility of the key comparisons
 
@@ -386,22 +431,37 @@ cv under 5%.
   a single submitting thread this is the expected direction for a
   single-queue pool: more workers add contention and wake-ups, not useful
   work.
-- **At 16 to 24 workers the submitting thread appears to be the
-  bottleneck** (observation, one toolchain, not yet in the benchmark
-  suite). A separate instrumented copy of `SkipNotifyPool` (not in this
-  repository; GCC only, two runs, futures pattern with 10,000 tasks)
-  timed the submit loop separately from completion. The submit loop took
-  about 45% of the total at 1 worker, 85% to 87% at 4, and 99% at 16 and
-  24 workers. The same copy counted how often `submit` called `notify`:
-  0.3% of submits at 1 worker, 13% to 17% at 4, 35% to 49% at 8, and 100%
-  at 16 and 24. So at high worker counts every submit pays for waking a
-  sleeping worker while the workers compete for the one mutex. This still
-  has to be confirmed in `micro_bench` on all three toolchains.
-- **Spinning before sleeping gives a modest gain on MSVC and GCC**
-  (*reproduced*, `SpinPool` against `StopCbPool`, at 24 workers on MSVC and
-  at 16 to 24 on GCC, stable pairs only): 1.07x to 1.12x on MSVC and 1.11x
-  to 1.14x on GCC. On Clang, in the one uncontaminated invocation, all five
-  pools are within a few percent.
+- **From 4 workers up, the submitting thread sets the pace**
+  (*reproduced*, 13 December, all five pools, all three toolchains, both
+  invocations, `submit_share` cv under 1% at 16 to 24 workers). The submit
+  loop takes 99% of the time on GCC and Clang and about 97% on MSVC at 16
+  and 24 workers, and over 90% already at 4. The workers keep up with
+  whatever one thread can submit, so adding workers cannot raise
+  throughput in this benchmark; it only makes each submit more expensive.
+  At these worker counts a worker is always asleep, so every submit also
+  calls `notify` (`notify_share` 100%, see the next finding). What this
+  does not yet show is how much of each submit is waiting for the mutex
+  and how much is the wake-up call itself.
+- **Skipping the notify only happens at low worker counts**
+  (*reproduced*, 13 December). `SkipNotifyPool` skipped almost every
+  notify at 1 and 2 workers (it notified on 0.2% to 2% of submits), about
+  a quarter to three quarters at 4, and none at 16 and 24, on every
+  toolchain. Its throughput has only been compared with `StopCbPool` at
+  high worker counts so far, where the two run the same code path.
+- **At 1 worker, `ThreadPool`'s submit is relatively more expensive**
+  (observation): its `submit_share` was 0.63 to 0.68 on GCC and Clang
+  against 0.25 to 0.37 for the other pools, and 0.87 on MSVC against 0.59
+  to 0.73. The MSVC values have cv under 1% in both invocations; the
+  GCC and Clang `ThreadPool` values are ⚠. Consistent with
+  `condition_variable_any` making `notify` dearer, but not tested.
+- **Spinning before sleeping helps at 24 workers on GCC, by an amount
+  that varies between sessions** (`SpinPool` against `StopCbPool`, stable
+  pairs only): GCC 1.11x to 1.14x on 5 December and 1.66x to 1.69x on 13
+  December (both invocations each day). Clang: 1.14x to 1.15x on 13
+  December, no gain in the one clean 5 December invocation. MSVC: 1.07x to
+  1.12x on 5 December, 1.02x to 1.05x on 13 December. The direction holds;
+  the size is not reproducible. `SpinPool` still calls `notify` on 100% of
+  submits at 24 workers, so the gain does not come from skipping wake-ups.
 - **Spinning shortens the idle round trip on every toolchain, most on
   MSVC.** `SpinPool` has the lowest value in all 10 uncontaminated
   round-trip rows (MSVC and GCC: 2 worker counts, 2 invocations; Clang: 2
@@ -416,24 +476,31 @@ cv under 5%.
 - **On MSVC, `condition_variable_any` costs throughput** (*reproduced*).
   `StopCbPool` matches `CvPool` at 1 and 24 workers in every invocation,
   and both differ from `ThreadPool`. At 24 workers `ThreadPool` was slower
-  in all six MSVC invocations; on the rows where its cv was under 5% the
-  gap was about 1.24x to 1.26x (2 December invocation 2 and 5 December
-  invocation 1; the possibly affected ‡ invocation agrees). A plausible but
+  in all eight MSVC invocations; on the rows where its cv was under 5% the
+  gap was about 1.23x to 1.26x (2 December invocation 2, 5 December
+  invocation 1, and both 13 December invocations; the possibly affected ‡
+  invocation agrees). A plausible but
   unverified explanation is extra internal locking in MSVC's
   `condition_variable_any`.
 - **At 1 worker on MSVC, `ThreadPool` also looks slower, but this is an
   observation, not a reproduced finding**: every `ThreadPool` row there is
-  ⚠. It managed 2.0M to 4.3M tasks per second against 6.0M to 6.7M for the
-  plain condition-variable pools, a gap of about 1.4x to 3.3x.
+  ⚠. It managed 2.0M to 4.3M tasks per second against 6.0M to 7.8M for the
+  plain condition-variable pools, a gap of about 1.4x to 3.3x (13 December:
+  3.2M to 3.3M ⚠ against 6.2M to 7.8M).
 - **On GCC the condition-variable type makes no stable difference, but
   the 16 to 24 worker level is not stable either.** Most GCC invocations
   sit at about 87k to 105k tasks per second (about 9.5 to 11.5 µs per
   task) for every pool. But `ThreadPool` at 16 workers measured 164k with
   cv under 5% in one invocation (the next, ⚠, measured 104k). A
   hypothesis, untested: where the producer and workers land across the
-  CPU's two L3 domains. Clang has only one uncontaminated invocation of
-  this benchmark (5 December, invocation 1), where all five pools sat at
-  about 160k, so it says nothing yet about stability on Clang.
+  CPU's two L3 domains. Clang behaves the same way: on 5 December
+  (invocation 1) all five pools sat at about 160k, on 13 December most
+  sat at about 90k, while single rows jumped to the higher level inside
+  an invocation (`CvPool` at 158k to 162k in invocation 1, `ThreadPool` at
+  156k at 16 workers in invocation 2, cv under 5%). MSVC showed one such
+  jump too (`CvPool` 551k against 384k to 408k). Since the level can
+  change from one row to the next within one process, it belongs to the
+  run of a pool, not to the compiler or the pool's design.
 - **A cold wake-up costs about 8 to 12 µs** in the non-spinning pools on 5
   December. The MSVC 1-worker round
   trip is only about 0.8 to 0.9 µs; a plausible but untested explanation is
@@ -453,9 +520,9 @@ cv under 5%.
 - "Not calling `notify` when no worker sleeps changes nothing, so the
   notify call per submit is not the floor" (`SkipNotifyPool` against
   `StopCbPool`, previously listed as reproduced): withdrawn. The two were
-  within about 3% at 16 to 24 workers, but the instrumented copy described
-  above shows that at 16 and 24 workers a worker is always registered as
-  sleeping, so `SkipNotifyPool` called `notify` on 100% of submits. The
+  within about 3% at 16 to 24 workers, but at 16 and 24 workers a worker
+  is always registered as sleeping, so `SkipNotifyPool` called `notify` on
+  100% of submits (13 December `notify_share`, all toolchains). The
   experiment never removed the notify in the range it was judged on, so
   it says nothing about the notify's cost there.
 - "On 5 December all five Clang pools sat at about 160k, against 89k to
@@ -474,11 +541,11 @@ cv under 5%.
   compiler or `-femulated-tls` matters": this was withdrawn earlier
   because on 2 December both were about 10 to 11 µs. That 2 December Clang
   run turned out to be contaminated, so the withdrawal no longer has a
-  basis. The question is **open again**: Clang was at about 6 µs in 5
-  December invocation 1 (uncontaminated) and in the earliest run (whose
-  raw output was not kept, so overlap cannot be checked there), while GCC
-  was mostly at about 10 to 11 µs. Not yet a finding, and the
-  cause (compiler, `-femulated-tls`, or the run) is unknown.
+  basis. It was reopened on 13 December and then settled by the 13
+  December runs: there most Clang rows sat at about 90k tasks per second
+  (about 11 µs per task), like GCC, while single rows jumped to about 160k
+  inside the same invocation. The difference follows the run, not the
+  compiler.
 - "At least 2x faster at 1 worker on MSVC" (earlier wording): the later
   invocations show 1.4x to 3.3x.
 
@@ -486,10 +553,13 @@ cv under 5%.
 
 - One machine and one operating system. Results on other hardware or
   operating systems may differ.
-- One submitting thread. A first measurement outside the benchmark suite
-  suggests the producer is the bottleneck at high worker counts (see
-  above); the suite itself cannot yet separate producer cost from lock
-  contention.
+- One submitting thread, and it is the bottleneck from 4 workers up (see
+  above). The suite cannot yet separate waiting for the mutex from the
+  cost of the wake-up call inside `submit`.
+- `submit_share` adds three clock reads per 10,000 tasks and `notify_share`
+  two counter increments per submit inside the existing critical section
+  (`SkipNotifyPool` and `SpinPool` only); both are assumed negligible, not
+  measured.
 - `ThreadPool::submit` is not identical to the comparison pools' `submit`:
   it wraps the callable in one more lambda (for argument binding) and
   checks a `stopping_` flag under the mutex. This is probably negligible
@@ -523,11 +593,12 @@ cv under 5%.
 
 ### Next experiments
 
-- Add the submit-phase timing and a notify counter to `micro_bench`, to
-  confirm on all three toolchains that the producer is the bottleneck at
-  high worker counts. Then batched submit and per-worker queues.
-- Repeat the `SkipNotifyPool` comparison only at worker counts where it
-  actually skips notifies (reporting the fraction skipped).
+- Make each submit cheaper, since the submitting thread is the
+  bottleneck: a future-less `post()` (no `packaged_task` shared state)
+  and a batched submit (one lock and one wake-up per batch), each measured
+  against the current `submit`.
+- Compare `SkipNotifyPool` with `StopCbPool` at 1 and 2 workers, the only
+  worker counts where it actually skips notifies.
 - Thread pinning, to test whether the unstable levels and the 2 to 4
   worker noise come from placement across the two L3 domains.
 - Decide whether `ThreadPool` should switch to `stop_callback` plus a plain
@@ -542,13 +613,14 @@ cv under 5%.
 - [x] Tests passing on MSVC, MinGW-w64 GCC and Clang (Windows)
 - [x] Micro-benchmark harness with baseline pools
 - [x] `jthread` + `stop_callback` + plain `condition_variable` baseline
-- [x] Wake-up experiments: spin before sleeping (modest effect); notify
-      only when a worker sleeps (inconclusive: at high worker counts it
-      never skipped a notify)
+- [x] Wake-up experiments: spin before sleeping (helps on GCC, size
+      varies); notify only when a worker sleeps (inconclusive: at high
+      worker counts it never skipped a notify)
+- [x] Producer-versus-worker diagnostic (`submit_share`, `notify_share`):
+      the submitting thread is the bottleneck from 4 workers up
 - [ ] Sanitizer runs (e.g. ThreadSanitizer via WSL); the build option exists
       but has not been run
-- [ ] Producer-versus-worker diagnostic in the benchmark suite (first
-      measurement done outside it); batched submit
+- [ ] Batched submit
 - [ ] Thread pinning and placement experiment
 - [ ] Task-granularity benchmark
 - [ ] Future-less `post()` and small-buffer storage in `Task`

@@ -39,6 +39,7 @@ if (THREAD_POOL_BUILD_TESTS)
   add_test(NAME thread_pool_test COMMAND thread_pool_test)
   # Known libstdc++ exception_ptr false positive under TSan; see tsan.supp.
   set_tests_properties(thread_pool_test PROPERTIES
+    TIMEOUT 120
     ENVIRONMENT "TSAN_OPTIONS=suppressions=${PROJECT_SOURCE_DIR}/tsan.supp")
 endif()
 
