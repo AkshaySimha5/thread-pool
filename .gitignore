@@ -31,3 +31,7 @@ _deps/
 
 # compile_commands.json is generated per build dir; regenerate rather than track it
 compile_commands.json
+
+# --- Python (tools/plot_bench.py) ---
+.venv/
+__pycache__/

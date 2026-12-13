@@ -17,6 +17,8 @@ Run all commands from the project root (where `CMakeLists.txt` lives).
 - Ninja on `PATH` for the GCC/Clang builds (`-G Ninja`)
 - `git` on `PATH` and network access, only if you build the benchmarks
   (CMake downloads Google Benchmark)
+- Python 3.12+ with matplotlib, only if you draw the benchmark charts
+  (see "Charts" below)
 
 ## MSVC (Visual Studio Build Tools)
 
@@ -238,7 +240,7 @@ threads, so the benchmark thread's CPU time would be meaningless.
   trust differences that appear in both.
 - **Run one benchmark process at a time.** Two benchmark runs in different
   terminals compete for the same cores and contaminate each other; this
-  happened twice in the published sessions (see the README's Setup
+  happened twice in the published stages (see the README's Setup
   section). Wait for one run to finish before starting the next.
 - With one submitting thread, use at most `hardware_concurrency() - 1`
   workers for a fair row; the largest worker count in the default sweep
@@ -250,6 +252,44 @@ threads, so the benchmark thread's CPU time would be meaningless.
 - Compare the pools with each other within one toolchain's run. Absolute
   numbers across machines or toolchains mostly reflect the platform's
   synchronization primitives.
+
+### Charts
+
+`tools/plot_bench.py` draws `BM_Throughput_Futures` results as SVGs: tasks
+per second, `submit_share` and `notify_share` against worker count, one
+panel per toolchain. Every invocation is a separate line and rows with
+cv ≥ 5% are drawn hollow, so the charts show the run-to-run spread rather
+than hiding it. It reads either the console text logs kept in
+`docs/results/` or JSON from `--benchmark_out`.
+
+Set up a virtual environment once, from the repo root (`.venv/` is ignored
+by git):
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python -m pip install matplotlib
+```
+
+Name result files `<stage>_<anything>_<toolchain>_inv<N>.txt` (or `.json`), where
+the toolchain is `gcc`, `clang` or `msvc`; the script takes the panel and the
+line style from the name. To save JSON alongside the console output:
+
+```powershell
+.\build-gcc-rel\benchmarks\micro_bench.exe --benchmark_repetitions=5 --benchmark_report_aggregates_only=true --benchmark_filter=Futures --benchmark_out=docs\results\stage4_futures_gcc_inv1.json --benchmark_out_format=json
+```
+
+Then draw the charts (the script expands the pattern itself, since
+PowerShell does not):
+
+```powershell
+.\.venv\Scripts\python tools\plot_bench.py --out docs\figures "docs\results\stage3_*.txt"
+```
+
+This writes `throughput.svg`, `submit_share.svg` and `notify_share.svg`
+(the charts in the README). `--prefix` puts a name in front of each file,
+for example to keep a later stage's charts beside these. The Stage 1 and
+Stage 2 logs predate the counters and hold several runs per file, so they
+are not charted. Add `--format png` for PNGs instead of SVGs.
 
 ## Known cross-toolchain differences (not bugs)
 

@@ -61,6 +61,8 @@ benchmarks/
     baseline_pool_test.cpp correctness test for the comparison pools (ctest)
 docs/build.md              build, test, sanitizer and benchmark commands
 docs/results/              raw benchmark output behind the tables below
+docs/figures/              charts drawn from docs/results by tools/plot_bench.py
+tools/plot_bench.py        plots benchmark logs or JSON (Python, matplotlib)
 tsan.supp                  ThreadSanitizer suppression file for the sanitizer
                            build option (not yet used by the author)
 ```
@@ -165,37 +167,38 @@ against Skip isolates spinning. How to run: see
 - Toolchains, all Release builds: MSVC 19.51 (MSVC STL); MinGW-w64 GCC
   14.2.0 (posix thread model, libstdc++ 14); Clang 19.1.7 (libstdc++ 14,
   built with `-femulated-tls`)
-- Sessions:
-  - 2 December: three pools (TP, CV, SCB). Counter benchmark and
+- Stages, in the order the project went through them:
+  - **Stage 1, three pools** (TP, CV, SCB). Counter benchmark and
     thread-per-task baseline (one run each); futures and round trip on
     GCC and MSVC twice, on Clang once.
-  - 5 December: five pools, futures and round trip only. Each toolchain
-    twice: invocation 1 as normal, invocation 2 with
+  - **Stage 2, wake-up experiments**: five pools, futures and round trip
+    only. Each toolchain twice: invocation 1 as normal, invocation 2 with
     `--benchmark_enable_random_interleaving=true` (rows print in shuffled
-    order). MSVC also had two earlier invocations on 5 December from a
+    order). MSVC also had two earlier invocations in this stage from a
     stale build without Skip and Spin; they are used only for the TP, CV
     and SCB comparison.
-  - 13 December: five pools, futures benchmark only, with two new
-    counters (`submit_share`, `notify_share`, see below). Fresh builds of
-    the current code; each toolchain twice, strictly one process at a
-    time, in the order GCC, Clang, MSVC, GCC, Clang, MSVC (15:21 to
-    15:34). Run from a Claude Code session on the same machine; the
-    machine was not otherwise controlled.
-- Raw output of every session is in [docs/results/](docs/results/); the
-  tables below were copied from those files.
+  - **Stage 3, where the time goes**: five pools, futures benchmark only,
+    with two new counters (`submit_share`, `notify_share`, see below).
+    Fresh builds of the current code; each toolchain twice, strictly one
+    process at a time, in the order GCC, Clang, MSVC, GCC, Clang, MSVC
+    (about 13 minutes in all). Run from a Claude Code session on the same
+    machine; the machine was not otherwise controlled.
+- Raw output of every stage is in [docs/results/](docs/results/), one set
+  of files per stage (`stage1_*`, `stage2_*`, `stage3_*`); the tables
+  below were copied from those files.
 - **Runs that overlapped with another benchmark run.** The timestamps in
   the raw output show two benchmark processes running at the same time on
   two occasions (a filtered run takes several minutes; for example GCC's
-  five-pool run on 5 December took about 2.5 minutes):
-  - 2 December: Clang started at 12:16:57 and the full MSVC run at
-    12:17:13. The **2 December Clang results** are contaminated (†). The
-    start of the **full MSVC run on 2 December** (its counter table, and
+  five-pool run in Stage 2 took about 2.5 minutes):
+  - Stage 1: Clang started at 12:16:57 and the full MSVC run at
+    12:17:13. The **Stage 1 Clang results** are contaminated (†). The
+    start of the **full MSVC run in Stage 1** (its counter table, and
     possibly its first futures invocation) overlapped too; the output does
     not show which rows, so that whole invocation is marked as possibly
     affected (‡).
-  - 5 December: Clang invocation 2 started at 14:28:39 and a stale-build
+  - Stage 2: Clang invocation 2 started at 14:28:39 and a stale-build
     MSVC run (stopped with Ctrl-C, no results) at 14:29:03. **Clang
-    invocation 2 on 5 December** is contaminated (†).
+    invocation 2 in Stage 2** is contaminated (†).
 
   These values are kept in the tables, but no conclusion below relies on
   a † value, and every conclusion that uses a ‡ value also holds without
@@ -210,11 +213,102 @@ against Skip isolates spinning. How to run: see
   invocations are observations.
 - Not controlled: no thread pinning, and the benchmark does not fix CPU
   boost or power settings.
-- Compare pools *within* an invocation. Absolute levels moved between days
+- Compare pools *within* an invocation. Absolute levels moved between runs
   (see below), and absolute numbers across toolchains mostly reflect the
   platform's mutex and condition variable implementations.
 
-### Results: 5 December (five pools, futures benchmark)
+### Results: Stage 1, three pools
+
+The counter benchmark and the thread-per-task baseline were run once and
+have not been repeated. The MSVC values come from the run that partly
+overlapped with a Clang run (‡, see [Setup](#setup)).
+
+**Throughput, completion tracked by counter (tasks/sec)**
+
+| Workers | MSVC TP ‡ | MSVC CV ‡ | MSVC SCB ‡ | GCC TP | GCC CV | GCC SCB |
+|---|---|---|---|---|---|---|
+| 1 | 3.65M | 3.67M ⚠ | 3.40M | 2.56M ⚠ | 3.24M ⚠ | 2.72M |
+| 2 | 2.49M | 3.35M ⚠ | 2.26M ⚠ | 2.07M ⚠ | 2.67M ⚠ | 2.36M ⚠ |
+| 4 | 1.11M ⚠ | 2.29M ⚠ | 1.52M ⚠ | 408k ⚠ | 891k ⚠ | 888k ⚠ |
+| 8 | 429k | 398k ⚠ | 395k ⚠ | 92.4k ⚠ | 143k ⚠ | 202k ⚠ |
+| 16 | 373k ⚠ | 368k | 376k | 87.8k ⚠ | 92.1k | 90.0k |
+| 24 | 322k ⚠ | 361k | 368k | 100k ⚠ | 123k ⚠ | 90.7k |
+
+Clang was not run for this benchmark.
+
+**One OS thread created and joined per task:** MSVC 48.0 µs ‡, GCC 58.5 µs ⚠.
+An earlier run on Clang measured 65.5 µs (not repeated).
+
+<details>
+<summary>Stage 1 futures and round-trip tables (three pools)</summary>
+
+Latest of two invocations on MSVC and GCC; one invocation on Clang. The
+Clang run overlapped with an MSVC benchmark run and is contaminated (†,
+see [Setup](#setup)).
+
+| Workers | MSVC TP | MSVC CV | MSVC SCB | GCC TP | GCC CV | GCC SCB | Clang TP † | Clang CV † | Clang SCB † |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | 2.68M ⚠ | 6.56M | 6.62M | 2.76M | 1.54M | 1.51M | 2.44M ⚠ | 1.98M | 1.65M ⚠ |
+| 2 | 2.21M ⚠ | 3.01M ⚠ | 3.20M ⚠ | 2.18M | 2.43M ⚠ | 1.95M ⚠ | 2.06M ⚠ | 1.90M ⚠ | 1.93M ⚠ |
+| 4 | 972k ⚠ | 1.36M ⚠ | 1.60M ⚠ | 689k | 1.28M ⚠ | 915k ⚠ | 455k ⚠ | 639k ⚠ | 432k ⚠ |
+| 8 | 385k | 412k ⚠ | 398k ⚠ | 156k ⚠ | 380k ⚠ | 219k ⚠ | 142k ⚠ | 105k ⚠ | 112k ⚠ |
+| 16 | 352k | 382k | 389k | 90.5k | 89.1k | 89.2k | 117k | 88.7k | 91.1k ⚠ |
+| 24 | 305k | 384k | 386k | 89.3k | 87.3k | 88.4k | 104k ⚠ | 95.7k ⚠ | 89.4k |
+
+Idle round trip, run 1 / run 2 (µs):
+
+| Toolchain, workers | TP | CV | SCB |
+|---|---|---|---|
+| MSVC, 1 | 0.87 ‡ / 0.87 | 0.86 ‡ / 0.79 | 0.85 ‡ / 0.79 |
+| MSVC, 4 | 9.9 ⚠ ‡ / 9.7 ⚠ | 9.6 ⚠ ‡ / 5.9 ⚠ | 9.4 ⚠ ‡ / 6.2 ⚠ |
+| GCC, 1 | 9.2 ⚠ / 11.6 | 8.7 ⚠ / 12.0 | 12.1 / 8.1 ⚠ |
+| GCC, 4 | 9.2 ⚠ / 12.0 | 10.5 ⚠ / 9.8 ⚠ | 13.5 ⚠ / 10.5 ⚠ |
+| Clang, 1 (one run) † | 15.0 ⚠ | 16.6 | 13.0 ⚠ |
+| Clang, 4 (one run) † | 16.7 | 15.4 ⚠ | 12.0 ⚠ |
+
+</details>
+
+<details>
+<summary>Before Stage 1: earliest two-pool run (superseded)</summary>
+
+Measured before `StopCbPool` existed. Several values differ substantially
+from later runs (for example MSVC TP at 1 worker with futures: 4.51M here
+versus 2.0M to 4.3M later), which is the run-to-run variation described in
+the findings.
+
+**Throughput, completion tracked by counter (tasks/sec)**
+
+| Workers | MSVC TP | MSVC CV | GCC TP | GCC CV | Clang TP | Clang CV |
+|---|---|---|---|---|---|---|
+| 1 | 3.99M | 6.83M ⚠ | 2.54M ⚠ | 2.82M | 2.51M ⚠ | 3.29M |
+| 2 | 2.58M ⚠ | 3.00M ⚠ | 2.71M | 2.36M ⚠ | 2.02M ⚠ | 3.17M |
+| 4 | 867k ⚠ | 1.65M ⚠ | 497k ⚠ | 822k | 336k ⚠ | 1.10M ⚠ |
+| 8 | 408k ⚠ | 398k ⚠ | 98.7k ⚠ | 148k ⚠ | 99.1k ⚠ | 286k ⚠ |
+| 16 | 356k | 401k ⚠ | 170k | 94.5k | 148k ⚠ | 121k ⚠ |
+| 24 | 314k | 393k | 142k ⚠ | 93.8k | 163k | 94.8k |
+
+**Throughput, every future collected and waited on (tasks/sec)**
+
+| Workers | MSVC TP | MSVC CV | GCC TP | GCC CV | Clang TP | Clang CV |
+|---|---|---|---|---|---|---|
+| 1 | 4.51M | 6.41M | 1.71M | 1.46M | 1.71M | 2.88M |
+| 2 | 1.91M ⚠ | 3.32M ⚠ | 1.48M ⚠ | 2.01M ⚠ | 2.03M ⚠ | 3.47M |
+| 4 | 737k ⚠ | 1.76M ⚠ | 377k ⚠ | 891k ⚠ | 685k ⚠ | 1.28M |
+| 8 | 381k ⚠ | 404k ⚠ | 96.2k ⚠ | 211k ⚠ | 184k | 314k |
+| 16 | 355k ⚠ | 402k | 91.3k | 96.6k ⚠ | 167k | 167k |
+| 24 | 322k | 391k | 92.1k | 92.0k | 165k | 167k |
+
+**Idle round trip and baseline**
+
+| Benchmark | MSVC TP | MSVC CV | GCC TP | GCC CV | Clang TP | Clang CV |
+|---|---|---|---|---|---|---|
+| 1 worker | 0.98 µs | 0.90 µs ⚠ | 10.9 µs | 10.7 µs | 9.0 µs | 8.4 µs ⚠ |
+| 4 workers | 11.1 µs ⚠ | 11.3 µs | 11.2 µs | 10.5 µs | 8.0 µs ⚠ | 9.2 µs ⚠ |
+| Thread per task | 50.5 µs ⚠ | | 48.6 µs | | 65.5 µs | |
+
+</details>
+
+### Results: Stage 2, wake-up experiments (five pools)
 
 Tasks per second, invocation 1 of each toolchain (higher is better).
 
@@ -264,7 +358,7 @@ invocation 1 / invocation 2. Clang invocation 2 is contaminated (†, see
 | Clang, 1 | 9.02 / 11.10 ⚠ † | 9.33 / 10.84 ⚠ † | 8.80 ⚠ / 10.40 ⚠ † | 8.26 ⚠ / 9.84 ⚠ † | 7.70 / 9.19 ⚠ † |
 | Clang, 4 | 8.01 ⚠ / 10.32 ⚠ † | 9.09 ⚠ / 9.16 ⚠ † | 10.48 ⚠ / 11.01 ⚠ † | 6.73 ⚠ / 10.67 ⚠ † | 5.57 / 7.66 ⚠ † |
 
-### Results: 13 December (where the time goes)
+### Results: Stage 3, where the time goes
 
 `BM_Throughput_Futures` now reports two extra counters:
 
@@ -303,120 +397,61 @@ invocation 2:
 | Clang | 90.3k / 111k ⚠ | 162k / 90.7k | 88.7k / 90.8k | 90.4k / 91.4k | 102k / 104k |
 | MSVC | 320k / 313k | 408k / 551k | 405k / 384k | 399k / 382k | 411k / 402k |
 
+**Charts of the same two invocations.** Each run is its own line (solid:
+invocation 1, dashed: invocation 2), so the gaps between runs stay visible.
+Hollow points have cv ≥ 5% (the ⚠ rows). Drawn by `tools/plot_bench.py`
+from the logs in `docs/results/`; the tables above remain the reference
+numbers.
+
+![Futures throughput vs workers](docs/figures/throughput.svg)
+
+Throughput (log scale). On GCC and Clang most pools converge on about 90k
+tasks/s from 16 workers; Spin on GCC and single rows such as Clang CV in
+invocation 1 sit well above that level.
+
+![submit_share vs workers](docs/figures/submit_share.svg)
+
+`submit_share`. From 4 workers up, every pool spends more than 90% of the
+time in the submit loop, on every toolchain.
+
+![notify_share vs workers](docs/figures/notify_share.svg)
+
+`notify_share` of Skip and Spin. Near 0% at 1 to 2 workers, 100% from 16;
+on this linear scale the 1 to 2 worker values (0.2% to 2%) are only
+readable in the table above.
+
 ### Results: reproducibility of the key comparisons
 
-Futures, tasks per second. "2 Dec" rows had three pools only.
+Futures, tasks per second, every stage side by side. Stage 1 rows had
+three pools only.
 
-| Row | Invocation | TP | CV | SCB | Skip | Spin |
+| Row | Stage, invocation | TP | CV | SCB | Skip | Spin |
 |---|---|---|---|---|---|---|
-| MSVC, 24 workers | 2 Dec, 1 ‡ | 304k | 384k | 384k | | |
-| | 2 Dec, 2 | 305k | 384k | 386k | | |
-| | 5 Dec, 1 | 314k | 390k | 388k | 379k | 436k |
-| | 5 Dec, 2 | 330k ⚠ | 394k | 396k | 425k ⚠ | 424k |
-| MSVC, 1 worker | 2 Dec, 1 ‡ | 2.02M ⚠ | 6.62M | 6.52M | | |
-| | 2 Dec, 2 | 2.68M ⚠ | 6.56M | 6.62M | | |
-| | 5 Dec, 1 | 3.16M ⚠ | 6.37M | 6.19M | 6.37M | 6.27M |
-| | 5 Dec, 2 | 4.32M ⚠ | 6.18M ⚠ | 6.09M | 6.13M | 6.04M |
-| GCC, 24 workers | 2 Dec, 2 | 89.3k | 87.3k | 88.4k | | |
-| | 5 Dec, 1 | 102k ⚠ | 87.0k | 91.1k | 91.4k | 101k |
-| | 5 Dec, 2 | 120k ⚠ | 136k ⚠ | 92.9k | 93.2k | 106k |
-| Clang, 24 workers | 5 Dec, 1 | 165k | 163k | 162k | 159k | 158k |
-| | 5 Dec, 2 † | 140k ⚠ | 120k ⚠ | 126k ⚠ | 123k ⚠ | 128k ⚠ |
+| MSVC, 24 workers | 1, 1 ‡ | 304k | 384k | 384k | | |
+| | 1, 2 | 305k | 384k | 386k | | |
+| | 2, 1 | 314k | 390k | 388k | 379k | 436k |
+| | 2, 2 | 330k ⚠ | 394k | 396k | 425k ⚠ | 424k |
+| | 3, 1 | 320k | 408k | 405k | 399k | 411k |
+| | 3, 2 | 313k | 551k | 384k | 382k | 402k |
+| MSVC, 1 worker | 1, 1 ‡ | 2.02M ⚠ | 6.62M | 6.52M | | |
+| | 1, 2 | 2.68M ⚠ | 6.56M | 6.62M | | |
+| | 2, 1 | 3.16M ⚠ | 6.37M | 6.19M | 6.37M | 6.27M |
+| | 2, 2 | 4.32M ⚠ | 6.18M ⚠ | 6.09M | 6.13M | 6.04M |
+| | 3, 1 | 3.32M ⚠ | 6.63M | 6.71M | 6.21M | 6.18M |
+| | 3, 2 | 3.21M ⚠ | 6.28M | 7.85M | 6.42M | 6.23M |
+| GCC, 24 workers | 1, 2 | 89.3k | 87.3k | 88.4k | | |
+| | 2, 1 | 102k ⚠ | 87.0k | 91.1k | 91.4k | 101k |
+| | 2, 2 | 120k ⚠ | 136k ⚠ | 92.9k | 93.2k | 106k |
+| | 3, 1 | 93.1k | 93.9k | 94.1k | 93.8k | 159k |
+| | 3, 2 | 90.3k | 91.7k | 92.5k | 93.1k | 153k |
+| Clang, 24 workers | 2, 1 | 165k | 163k | 162k | 159k | 158k |
+| | 2, 2 † | 140k ⚠ | 120k ⚠ | 126k ⚠ | 123k ⚠ | 128k ⚠ |
+| | 3, 1 | 90.3k | 162k | 88.7k | 90.4k | 102k |
+| | 3, 2 | 111k ⚠ | 90.7k | 90.8k | 91.4k | 104k |
 
-Two further MSVC invocations on 5 December (stale three-pool build) agree
+Two further MSVC invocations in Stage 2 (stale three-pool build) agree
 in direction with the MSVC rows: TP was slower than CV and SCB at 24
 workers (354k ⚠ and 326k ⚠ versus 401k and 421k, and 463k ⚠ and 507k ⚠).
-
-### Results: 2 December session (counter benchmark, thread per task)
-
-These two benchmarks were run once and have not been repeated. The MSVC
-values come from the run that partly overlapped with a Clang run (‡, see
-[Setup](#setup)).
-
-**Throughput, completion tracked by counter (tasks/sec)**
-
-| Workers | MSVC TP ‡ | MSVC CV ‡ | MSVC SCB ‡ | GCC TP | GCC CV | GCC SCB |
-|---|---|---|---|---|---|---|
-| 1 | 3.65M | 3.67M ⚠ | 3.40M | 2.56M ⚠ | 3.24M ⚠ | 2.72M |
-| 2 | 2.49M | 3.35M ⚠ | 2.26M ⚠ | 2.07M ⚠ | 2.67M ⚠ | 2.36M ⚠ |
-| 4 | 1.11M ⚠ | 2.29M ⚠ | 1.52M ⚠ | 408k ⚠ | 891k ⚠ | 888k ⚠ |
-| 8 | 429k | 398k ⚠ | 395k ⚠ | 92.4k ⚠ | 143k ⚠ | 202k ⚠ |
-| 16 | 373k ⚠ | 368k | 376k | 87.8k ⚠ | 92.1k | 90.0k |
-| 24 | 322k ⚠ | 361k | 368k | 100k ⚠ | 123k ⚠ | 90.7k |
-
-Clang was not run for this benchmark.
-
-**One OS thread created and joined per task:** MSVC 48.0 µs ‡, GCC 58.5 µs ⚠.
-An earlier run on Clang measured 65.5 µs (not repeated).
-
-<details>
-<summary>2 December futures and round-trip tables (three pools)</summary>
-
-Latest of two invocations on MSVC and GCC; one invocation on Clang. The
-Clang run overlapped with an MSVC benchmark run and is contaminated (†,
-see [Setup](#setup)).
-
-| Workers | MSVC TP | MSVC CV | MSVC SCB | GCC TP | GCC CV | GCC SCB | Clang TP † | Clang CV † | Clang SCB † |
-|---|---|---|---|---|---|---|---|---|---|
-| 1 | 2.68M ⚠ | 6.56M | 6.62M | 2.76M | 1.54M | 1.51M | 2.44M ⚠ | 1.98M | 1.65M ⚠ |
-| 2 | 2.21M ⚠ | 3.01M ⚠ | 3.20M ⚠ | 2.18M | 2.43M ⚠ | 1.95M ⚠ | 2.06M ⚠ | 1.90M ⚠ | 1.93M ⚠ |
-| 4 | 972k ⚠ | 1.36M ⚠ | 1.60M ⚠ | 689k | 1.28M ⚠ | 915k ⚠ | 455k ⚠ | 639k ⚠ | 432k ⚠ |
-| 8 | 385k | 412k ⚠ | 398k ⚠ | 156k ⚠ | 380k ⚠ | 219k ⚠ | 142k ⚠ | 105k ⚠ | 112k ⚠ |
-| 16 | 352k | 382k | 389k | 90.5k | 89.1k | 89.2k | 117k | 88.7k | 91.1k ⚠ |
-| 24 | 305k | 384k | 386k | 89.3k | 87.3k | 88.4k | 104k ⚠ | 95.7k ⚠ | 89.4k |
-
-Idle round trip, run 1 / run 2 (µs), 2 December:
-
-| Toolchain, workers | TP | CV | SCB |
-|---|---|---|---|
-| MSVC, 1 | 0.87 ‡ / 0.87 | 0.86 ‡ / 0.79 | 0.85 ‡ / 0.79 |
-| MSVC, 4 | 9.9 ⚠ ‡ / 9.7 ⚠ | 9.6 ⚠ ‡ / 5.9 ⚠ | 9.4 ⚠ ‡ / 6.2 ⚠ |
-| GCC, 1 | 9.2 ⚠ / 11.6 | 8.7 ⚠ / 12.0 | 12.1 / 8.1 ⚠ |
-| GCC, 4 | 9.2 ⚠ / 12.0 | 10.5 ⚠ / 9.8 ⚠ | 13.5 ⚠ / 10.5 ⚠ |
-| Clang, 1 (one run) † | 15.0 ⚠ | 16.6 | 13.0 ⚠ |
-| Clang, 4 (one run) † | 16.7 | 15.4 ⚠ | 12.0 ⚠ |
-
-</details>
-
-<details>
-<summary>Earliest two-pool run (superseded)</summary>
-
-Measured before `StopCbPool` existed. Several values differ substantially
-from later runs (for example MSVC TP at 1 worker with futures: 4.51M here
-versus 2.0M to 4.3M later), which is the run-to-run variation described in
-the findings.
-
-**Throughput, completion tracked by counter (tasks/sec)**
-
-| Workers | MSVC TP | MSVC CV | GCC TP | GCC CV | Clang TP | Clang CV |
-|---|---|---|---|---|---|---|
-| 1 | 3.99M | 6.83M ⚠ | 2.54M ⚠ | 2.82M | 2.51M ⚠ | 3.29M |
-| 2 | 2.58M ⚠ | 3.00M ⚠ | 2.71M | 2.36M ⚠ | 2.02M ⚠ | 3.17M |
-| 4 | 867k ⚠ | 1.65M ⚠ | 497k ⚠ | 822k | 336k ⚠ | 1.10M ⚠ |
-| 8 | 408k ⚠ | 398k ⚠ | 98.7k ⚠ | 148k ⚠ | 99.1k ⚠ | 286k ⚠ |
-| 16 | 356k | 401k ⚠ | 170k | 94.5k | 148k ⚠ | 121k ⚠ |
-| 24 | 314k | 393k | 142k ⚠ | 93.8k | 163k | 94.8k |
-
-**Throughput, every future collected and waited on (tasks/sec)**
-
-| Workers | MSVC TP | MSVC CV | GCC TP | GCC CV | Clang TP | Clang CV |
-|---|---|---|---|---|---|---|
-| 1 | 4.51M | 6.41M | 1.71M | 1.46M | 1.71M | 2.88M |
-| 2 | 1.91M ⚠ | 3.32M ⚠ | 1.48M ⚠ | 2.01M ⚠ | 2.03M ⚠ | 3.47M |
-| 4 | 737k ⚠ | 1.76M ⚠ | 377k ⚠ | 891k ⚠ | 685k ⚠ | 1.28M |
-| 8 | 381k ⚠ | 404k ⚠ | 96.2k ⚠ | 211k ⚠ | 184k | 314k |
-| 16 | 355k ⚠ | 402k | 91.3k | 96.6k ⚠ | 167k | 167k |
-| 24 | 322k | 391k | 92.1k | 92.0k | 165k | 167k |
-
-**Idle round trip and baseline**
-
-| Benchmark | MSVC TP | MSVC CV | GCC TP | GCC CV | Clang TP | Clang CV |
-|---|---|---|---|---|---|---|
-| 1 worker | 0.98 µs | 0.90 µs ⚠ | 10.9 µs | 10.7 µs | 9.0 µs | 8.4 µs ⚠ |
-| 4 workers | 11.1 µs ⚠ | 11.3 µs | 11.2 µs | 10.5 µs | 8.0 µs ⚠ | 9.2 µs ⚠ |
-| Thread per task | 50.5 µs ⚠ | | 48.6 µs | | 65.5 µs | |
-
-</details>
 
 ### What the numbers show
 
@@ -424,7 +459,7 @@ Findings marked *reproduced* held in more than one invocation on rows with
 cv under 5%.
 
 - **Throughput falls as workers are added, for every pool on every
-  toolchain.** On 5 December, invocation 1, with stable rows, cost per task
+  toolchain.** In Stage 2, invocation 1, with stable rows, cost per task
   rose about 14x to 17x from 1 to 24 workers: MSVC about 0.16 to 2.3-2.6 µs,
   GCC about 0.7 to 9.9-11.5 µs, Clang about 0.36 to 6.1-6.3 µs. This is
   the main result and nothing tried so far changes it. With empty tasks and
@@ -432,7 +467,7 @@ cv under 5%.
   single-queue pool: more workers add contention and wake-ups, not useful
   work.
 - **From 4 workers up, the submitting thread sets the pace**
-  (*reproduced*, 13 December, all five pools, all three toolchains, both
+  (*reproduced* in Stage 3: all five pools, all three toolchains, both
   invocations, `submit_share` cv under 1% at 16 to 24 workers). The submit
   loop takes 99% of the time on GCC and Clang and about 97% on MSVC at 16
   and 24 workers, and over 90% already at 4. The workers keep up with
@@ -443,7 +478,7 @@ cv under 5%.
   does not yet show is how much of each submit is waiting for the mutex
   and how much is the wake-up call itself.
 - **Skipping the notify only happens at low worker counts**
-  (*reproduced*, 13 December). `SkipNotifyPool` skipped almost every
+  (*reproduced* in Stage 3). `SkipNotifyPool` skipped almost every
   notify at 1 and 2 workers (it notified on 0.2% to 2% of submits), about
   a quarter to three quarters at 4, and none at 16 and 24, on every
   toolchain. Its throughput has only been compared with `StopCbPool` at
@@ -455,11 +490,11 @@ cv under 5%.
   GCC and Clang `ThreadPool` values are ⚠. Consistent with
   `condition_variable_any` making `notify` dearer, but not tested.
 - **Spinning before sleeping helps at 24 workers on GCC, by an amount
-  that varies between sessions** (`SpinPool` against `StopCbPool`, stable
-  pairs only): GCC 1.11x to 1.14x on 5 December and 1.66x to 1.69x on 13
-  December (both invocations each day). Clang: 1.14x to 1.15x on 13
-  December, no gain in the one clean 5 December invocation. MSVC: 1.07x to
-  1.12x on 5 December, 1.02x to 1.05x on 13 December. The direction holds;
+  that varies between stages** (`SpinPool` against `StopCbPool`, stable
+  pairs only): GCC 1.11x to 1.14x in Stage 2 and 1.66x to 1.69x in Stage 3
+  (both invocations in each stage). Clang: 1.14x to 1.15x in Stage 3, no
+  gain in the one clean Stage 2 invocation. MSVC: 1.07x to 1.12x in Stage
+  2, 1.02x to 1.05x in Stage 3. The direction holds;
   the size is not reproducible. `SpinPool` still calls `notify` on 100% of
   submits at 24 workers, so the gain does not come from skipping wake-ups.
 - **Spinning shortens the idle round trip on every toolchain, most on
@@ -477,15 +512,15 @@ cv under 5%.
   `StopCbPool` matches `CvPool` at 1 and 24 workers in every invocation,
   and both differ from `ThreadPool`. At 24 workers `ThreadPool` was slower
   in all eight MSVC invocations; on the rows where its cv was under 5% the
-  gap was about 1.23x to 1.26x (2 December invocation 2, 5 December
-  invocation 1, and both 13 December invocations; the possibly affected ‡
+  gap was about 1.23x to 1.26x (Stage 1 invocation 2, Stage 2 invocation
+  1, and both Stage 3 invocations; the possibly affected ‡
   invocation agrees). A plausible but
   unverified explanation is extra internal locking in MSVC's
   `condition_variable_any`.
 - **At 1 worker on MSVC, `ThreadPool` also looks slower, but this is an
   observation, not a reproduced finding**: every `ThreadPool` row there is
   ⚠. It managed 2.0M to 4.3M tasks per second against 6.0M to 7.8M for the
-  plain condition-variable pools, a gap of about 1.4x to 3.3x (13 December:
+  plain condition-variable pools, a gap of about 1.4x to 3.3x (Stage 3:
   3.2M to 3.3M ⚠ against 6.2M to 7.8M).
 - **On GCC the condition-variable type makes no stable difference, but
   the 16 to 24 worker level is not stable either.** Most GCC invocations
@@ -493,20 +528,20 @@ cv under 5%.
   task) for every pool. But `ThreadPool` at 16 workers measured 164k with
   cv under 5% in one invocation (the next, ⚠, measured 104k). A
   hypothesis, untested: where the producer and workers land across the
-  CPU's two L3 domains. Clang behaves the same way: on 5 December
-  (invocation 1) all five pools sat at about 160k, on 13 December most
+  CPU's two L3 domains. Clang behaves the same way: in Stage 2
+  (invocation 1) all five pools sat at about 160k, in Stage 3 most
   sat at about 90k, while single rows jumped to the higher level inside
   an invocation (`CvPool` at 158k to 162k in invocation 1, `ThreadPool` at
   156k at 16 workers in invocation 2, cv under 5%). MSVC showed one such
   jump too (`CvPool` 551k against 384k to 408k). Since the level can
   change from one row to the next within one process, it belongs to the
   run of a pool, not to the compiler or the pool's design.
-- **A cold wake-up costs about 8 to 12 µs** in the non-spinning pools on 5
-  December. The MSVC 1-worker round
+- **A cold wake-up costs about 8 to 12 µs** in the non-spinning pools
+  (Stage 2). The MSVC 1-worker round
   trip is only about 0.8 to 0.9 µs; a plausible but untested explanation is
   that the worker has not fully gone to sleep when the next task arrives.
 - **A pool is cheaper than a thread per task**, but less so with many
-  workers. A thread costs 48 to 59 µs (2 December). At 24 workers a pooled
+  workers. A thread costs 48 to 59 µs (Stage 1). At 24 workers a pooled
   task costs about 10 to 11 µs on GCC (about 5x cheaper), 6 µs on Clang and
   2.3 to 2.6 µs on MSVC (about 18x to 21x cheaper). At one worker under
   sustained load a task costs about 0.7 µs on GCC and 0.16 µs on MSVC
@@ -522,27 +557,26 @@ cv under 5%.
   `StopCbPool`, previously listed as reproduced): withdrawn. The two were
   within about 3% at 16 to 24 workers, but at 16 and 24 workers a worker
   is always registered as sleeping, so `SkipNotifyPool` called `notify` on
-  100% of submits (13 December `notify_share`, all toolchains). The
+  100% of submits (Stage 3 `notify_share`, all toolchains). The
   experiment never removed the notify in the range it was judged on, so
   it says nothing about the notify's cost there.
-- "On 5 December all five Clang pools sat at about 160k, against 89k to
-  117k on 2 December, so the level changes between days": withdrawn. The
-  2 December Clang run overlapped with an MSVC benchmark run (see
+- "In Stage 2 all five Clang pools sat at about 160k, against 89k to
+  117k in Stage 1, so the level changes from one stage to the next":
+  withdrawn. The Stage 1 Clang run overlapped with an MSVC benchmark run (see
   [Setup](#setup)).
 - "`ThreadPool` is about 1.7x to 1.8x faster than `CvPool` on libstdc++ at 16
-  to 24 workers" (counter benchmark, earliest run): not seen on 2 December,
-  seen again for `ThreadPool` on GCC on 5 December (164k versus 87k) but not
-  in the next invocation, and on Clang on 5 December every pool, not just
+  to 24 workers" (counter benchmark, earliest run): not seen in Stage 1,
+  seen again for `ThreadPool` on GCC in Stage 2 (164k versus 87k) but not
+  in the next invocation, and on Clang in Stage 2 every pool, not just
   `ThreadPool`, reached the higher level. It is a level that runs land on,
   not a pool difference.
 - "At 1 worker with futures GCC favours `ThreadPool` while Clang favours
   `CvPool`": the sign changes between invocations. Noise.
 - "GCC and Clang differ at 24 workers (10.9 versus 6.0 µs per task), so the
   compiler or `-femulated-tls` matters": this was withdrawn earlier
-  because on 2 December both were about 10 to 11 µs. That 2 December Clang
-  run turned out to be contaminated, so the withdrawal no longer has a
-  basis. It was reopened on 13 December and then settled by the 13
-  December runs: there most Clang rows sat at about 90k tasks per second
+  because in Stage 1 both were about 10 to 11 µs. That Stage 1 Clang run
+  turned out to be contaminated, so the withdrawal no longer had a basis.
+  The Stage 3 runs settled it: there most Clang rows sat at about 90k tasks per second
   (about 11 µs per task), like GCC, while single rows jumped to about 160k
   inside the same invocation. The difference follows the run, not the
   compiler.
