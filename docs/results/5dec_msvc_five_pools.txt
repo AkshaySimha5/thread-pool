@@ -1,0 +1,347 @@
+.\build\benchmarks\Release\micro_bench.exe --benchmark_repetitions=5 --benchmark_report_aggregates_only=true --benchmark_filter="Futures|RoundTrip"                      
+2026-12-05T14:59:41+05:30
+Running .\build\benchmarks\Release\micro_bench.exe
+Run on (24 X 4392 MHz CPU s)
+CPU Caches:
+  L1 Data 48 KiB (x12)
+  L1 Instruction 32 KiB (x12)
+  L2 Unified 1024 KiB (x12)
+  L3 Unified 32768 KiB (x2)
+--------------------------------------------------------------------------------------------------------------------
+Benchmark                                                          Time             CPU   Iterations UserCounters...
+--------------------------------------------------------------------------------------------------------------------
+BM_Throughput_Futures<ThreadPool>/1/real_time_mean           3175575 ns      3155637 ns            5 items_per_second=3.16328M/s
+BM_Throughput_Futures<ThreadPool>/1/real_time_median         3316496 ns      3216912 ns            5 items_per_second=3.01523M/s
+BM_Throughput_Futures<ThreadPool>/1/real_time_stddev          232432 ns       212537 ns            5 items_per_second=243.481k/s
+BM_Throughput_Futures<ThreadPool>/1/real_time_cv                7.32 %          6.74 %             5 items_per_second=7.70%
+BM_Throughput_Futures<ThreadPool>/2/real_time_mean           4129087 ns      4134115 ns            5 items_per_second=2.49568M/s
+BM_Throughput_Futures<ThreadPool>/2/real_time_median         3723885 ns      3743490 ns            5 items_per_second=2.68537M/s
+BM_Throughput_Futures<ThreadPool>/2/real_time_stddev          887037 ns       895922 ns            5 items_per_second=431.522k/s
+BM_Throughput_Futures<ThreadPool>/2/real_time_cv               21.48 %         21.67 %             5 items_per_second=17.29%
+BM_Throughput_Futures<ThreadPool>/4/real_time_mean          12470913 ns     11755952 ns            5 items_per_second=923.217k/s
+BM_Throughput_Futures<ThreadPool>/4/real_time_median         9079270 ns      8928571 ns            5 items_per_second=1.10141M/s
+BM_Throughput_Futures<ThreadPool>/4/real_time_stddev         5422705 ns      5066449 ns            5 items_per_second=349.668k/s
+BM_Throughput_Futures<ThreadPool>/4/real_time_cv               43.48 %         43.10 %             5 items_per_second=37.87%
+BM_Throughput_Futures<ThreadPool>/8/real_time_mean          24303171 ns     23379630 ns            5 items_per_second=417.041k/s
+BM_Throughput_Futures<ThreadPool>/8/real_time_median        25701426 ns     24884259 ns            5 items_per_second=389.083k/s
+BM_Throughput_Futures<ThreadPool>/8/real_time_stddev         3076896 ns      2995875 ns            5 items_per_second=55.0546k/s
+BM_Throughput_Futures<ThreadPool>/8/real_time_cv               12.66 %         12.81 %             5 items_per_second=13.20%
+BM_Throughput_Futures<ThreadPool>/16/real_time_mean         27795871 ns     24750000 ns            5 items_per_second=359.879k/s
+BM_Throughput_Futures<ThreadPool>/16/real_time_median       27775348 ns     24375000 ns            5 items_per_second=360.031k/s
+BM_Throughput_Futures<ThreadPool>/16/real_time_stddev         554290 ns      1369306 ns            5 items_per_second=7.1359k/s
+BM_Throughput_Futures<ThreadPool>/16/real_time_cv               1.99 %          5.53 %             5 items_per_second=1.98%
+BM_Throughput_Futures<ThreadPool>/24/real_time_mean         31869978 ns     25135870 ns            5 items_per_second=313.982k/s
+BM_Throughput_Futures<ThreadPool>/24/real_time_median       31965974 ns     25135870 ns            5 items_per_second=312.833k/s
+BM_Throughput_Futures<ThreadPool>/24/real_time_stddev         904474 ns      2253142 ns            5 items_per_second=9.11638k/s
+BM_Throughput_Futures<ThreadPool>/24/real_time_cv               2.84 %          8.96 %             5 items_per_second=2.90%
+BM_Throughput_Futures<CvPool>/1/real_time_mean               1571183 ns      1562500 ns            5 items_per_second=6.36636M/s
+BM_Throughput_Futures<CvPool>/1/real_time_median             1582887 ns      1577524 ns            5 items_per_second=6.31757M/s
+BM_Throughput_Futures<CvPool>/1/real_time_stddev               28805 ns        42825 ns            5 items_per_second=117.628k/s
+BM_Throughput_Futures<CvPool>/1/real_time_cv                    1.83 %          2.74 %             5 items_per_second=1.85%
+BM_Throughput_Futures<CvPool>/2/real_time_mean               1859854 ns      1863456 ns            5 items_per_second=5.37755M/s
+BM_Throughput_Futures<CvPool>/2/real_time_median             1864117 ns      1855211 ns            5 items_per_second=5.36447M/s
+BM_Throughput_Futures<CvPool>/2/real_time_stddev               25013 ns        34493 ns            5 items_per_second=73.15k/s
+BM_Throughput_Futures<CvPool>/2/real_time_cv                    1.34 %          1.85 %             5 items_per_second=1.36%
+BM_Throughput_Futures<CvPool>/4/real_time_mean               3211135 ns      3209842 ns            5 items_per_second=3.11888M/s
+BM_Throughput_Futures<CvPool>/4/real_time_median             3146024 ns      3181561 ns            5 items_per_second=3.17861M/s
+BM_Throughput_Futures<CvPool>/4/real_time_stddev              143607 ns       146609 ns            5 items_per_second=131.859k/s
+BM_Throughput_Futures<CvPool>/4/real_time_cv                    4.47 %          4.57 %             5 items_per_second=4.23%
+BM_Throughput_Futures<CvPool>/8/real_time_mean              23734413 ns     23379630 ns            5 items_per_second=426.504k/s
+BM_Throughput_Futures<CvPool>/8/real_time_median            25522356 ns     24884259 ns            5 items_per_second=391.813k/s
+BM_Throughput_Futures<CvPool>/8/real_time_stddev             2857939 ns      2881921 ns            5 items_per_second=53.7262k/s
+BM_Throughput_Futures<CvPool>/8/real_time_cv                   12.04 %         12.33 %             5 items_per_second=12.60%
+BM_Throughput_Futures<CvPool>/16/real_time_mean             25191477 ns     25000000 ns            5 items_per_second=397.019k/s
+BM_Throughput_Futures<CvPool>/16/real_time_median           25086544 ns     24884259 ns            5 items_per_second=398.62k/s
+BM_Throughput_Futures<CvPool>/16/real_time_stddev             344587 ns       484178 ns            5 items_per_second=5.38574k/s
+BM_Throughput_Futures<CvPool>/16/real_time_cv                   1.37 %          1.94 %             5 items_per_second=1.36%
+BM_Throughput_Futures<CvPool>/24/real_time_mean             25642856 ns     25115741 ns            5 items_per_second=389.983k/s
+BM_Throughput_Futures<CvPool>/24/real_time_median           25678193 ns     24884259 ns            5 items_per_second=389.436k/s
+BM_Throughput_Futures<CvPool>/24/real_time_stddev             153986 ns       659824 ns            5 items_per_second=2.33951k/s
+BM_Throughput_Futures<CvPool>/24/real_time_cv                   0.60 %          2.63 %             5 items_per_second=0.60%
+BM_Throughput_Futures<StopCbPool>/1/real_time_mean           1618115 ns      1614336 ns            5 items_per_second=6.18501M/s
+BM_Throughput_Futures<StopCbPool>/1/real_time_median         1599921 ns      1592121 ns            5 items_per_second=6.25031M/s
+BM_Throughput_Futures<StopCbPool>/1/real_time_stddev           51504 ns        49676 ns            5 items_per_second=195.574k/s
+BM_Throughput_Futures<StopCbPool>/1/real_time_cv                3.18 %          3.08 %             5 items_per_second=3.16%
+BM_Throughput_Futures<StopCbPool>/2/real_time_mean           3156172 ns      3145695 ns            5 items_per_second=3.44174M/s
+BM_Throughput_Futures<StopCbPool>/2/real_time_median         3458826 ns      3414735 ns            5 items_per_second=2.89115M/s
+BM_Throughput_Futures<StopCbPool>/2/real_time_stddev          988758 ns       977842 ns            5 items_per_second=1.11032M/s
+BM_Throughput_Futures<StopCbPool>/2/real_time_cv               31.33 %         31.09 %             5 items_per_second=32.26%
+BM_Throughput_Futures<StopCbPool>/4/real_time_mean           7891907 ns      7802013 ns            5 items_per_second=1.71011M/s
+BM_Throughput_Futures<StopCbPool>/4/real_time_median         4349740 ns      4404362 ns            5 items_per_second=2.29899M/s
+BM_Throughput_Futures<StopCbPool>/4/real_time_stddev         4981364 ns      4803608 ns            5 items_per_second=877.695k/s
+BM_Throughput_Futures<StopCbPool>/4/real_time_cv               63.12 %         61.57 %             5 items_per_second=51.32%
+BM_Throughput_Futures<StopCbPool>/8/real_time_mean          24868950 ns     24632353 ns            5 items_per_second=403.789k/s
+BM_Throughput_Futures<StopCbPool>/8/real_time_median        25621485 ns     25275735 ns            5 items_per_second=390.297k/s
+BM_Throughput_Futures<StopCbPool>/8/real_time_stddev         1709430 ns      1707185 ns            5 items_per_second=30.5693k/s
+BM_Throughput_Futures<StopCbPool>/8/real_time_cv                6.87 %          6.93 %             5 items_per_second=7.57%
+BM_Throughput_Futures<StopCbPool>/16/real_time_mean         25199716 ns     24888393 ns            5 items_per_second=397.12k/s
+BM_Throughput_Futures<StopCbPool>/16/real_time_median       25150111 ns     25111607 ns            5 items_per_second=397.613k/s
+BM_Throughput_Futures<StopCbPool>/16/real_time_stddev         756928 ns       636259 ns            5 items_per_second=12.0743k/s
+BM_Throughput_Futures<StopCbPool>/16/real_time_cv               3.00 %          2.56 %             5 items_per_second=3.04%
+BM_Throughput_Futures<StopCbPool>/24/real_time_mean         25767124 ns     25446429 ns            5 items_per_second=388.101k/s
+BM_Throughput_Futures<StopCbPool>/24/real_time_median       25782082 ns     25669643 ns            5 items_per_second=387.866k/s
+BM_Throughput_Futures<StopCbPool>/24/real_time_stddev         140718 ns       846303 ns            5 items_per_second=2.12237k/s
+BM_Throughput_Futures<StopCbPool>/24/real_time_cv               0.55 %          3.33 %             5 items_per_second=0.55%
+BM_Throughput_Futures<SkipNotifyPool>/1/real_time_mean       1573274 ns      1576705 ns            5 items_per_second=6.36602M/s
+BM_Throughput_Futures<SkipNotifyPool>/1/real_time_median     1562252 ns      1562500 ns            5 items_per_second=6.40102M/s
+BM_Throughput_Futures<SkipNotifyPool>/1/real_time_stddev       70063 ns        81753 ns            5 items_per_second=276.527k/s
+BM_Throughput_Futures<SkipNotifyPool>/1/real_time_cv            4.45 %          5.19 %             5 items_per_second=4.34%
+BM_Throughput_Futures<SkipNotifyPool>/2/real_time_mean       3755040 ns      3747889 ns            5 items_per_second=2.88421M/s
+BM_Throughput_Futures<SkipNotifyPool>/2/real_time_median     3623367 ns      3642314 ns            5 items_per_second=2.75986M/s
+BM_Throughput_Futures<SkipNotifyPool>/2/real_time_stddev     1054686 ns      1051114 ns            5 items_per_second=1.01315M/s
+BM_Throughput_Futures<SkipNotifyPool>/2/real_time_cv           28.09 %         28.05 %             5 items_per_second=35.13%
+BM_Throughput_Futures<SkipNotifyPool>/4/real_time_mean       8930317 ns      8874046 ns            5 items_per_second=1.4036M/s
+BM_Throughput_Futures<SkipNotifyPool>/4/real_time_median     5734417 ns      5725191 ns            5 items_per_second=1.74386M/s
+BM_Throughput_Futures<SkipNotifyPool>/4/real_time_stddev     4909164 ns      4808565 ns            5 items_per_second=647.465k/s
+BM_Throughput_Futures<SkipNotifyPool>/4/real_time_cv           54.97 %         54.19 %             5 items_per_second=46.13%
+BM_Throughput_Futures<SkipNotifyPool>/8/real_time_mean      25367040 ns     24759615 ns            5 items_per_second=398.005k/s
+BM_Throughput_Futures<SkipNotifyPool>/8/real_time_median    26305438 ns     25841346 ns            5 items_per_second=380.15k/s
+BM_Throughput_Futures<SkipNotifyPool>/8/real_time_stddev     2732665 ns      2956340 ns            5 items_per_second=44.0487k/s
+BM_Throughput_Futures<SkipNotifyPool>/8/real_time_cv           10.77 %         11.94 %             5 items_per_second=11.07%
+BM_Throughput_Futures<SkipNotifyPool>/16/real_time_mean     25965561 ns     25462963 ns            5 items_per_second=385.183k/s
+BM_Throughput_Futures<SkipNotifyPool>/16/real_time_median   25739407 ns     25462963 ns            5 items_per_second=388.509k/s
+BM_Throughput_Futures<SkipNotifyPool>/16/real_time_stddev     356665 ns       708764 ns            5 items_per_second=5.25772k/s
+BM_Throughput_Futures<SkipNotifyPool>/16/real_time_cv           1.37 %          2.78 %             5 items_per_second=1.36%
+BM_Throughput_Futures<SkipNotifyPool>/24/real_time_mean     26358576 ns     26201923 ns            5 items_per_second=379.387k/s
+BM_Throughput_Futures<SkipNotifyPool>/24/real_time_median   26321431 ns     26442308 ns            5 items_per_second=379.919k/s
+BM_Throughput_Futures<SkipNotifyPool>/24/real_time_stddev      95142 ns       329160 ns            5 items_per_second=1.36589k/s
+BM_Throughput_Futures<SkipNotifyPool>/24/real_time_cv           0.36 %          1.26 %             5 items_per_second=0.36%
+BM_Throughput_Futures<SpinPool>/1/real_time_mean             1595968 ns      1580215 ns            5 items_per_second=6.27289M/s
+BM_Throughput_Futures<SpinPool>/1/real_time_median           1596271 ns      1558957 ns            5 items_per_second=6.2646M/s
+BM_Throughput_Futures<SpinPool>/1/real_time_stddev             60633 ns        53734 ns            5 items_per_second=233.831k/s
+BM_Throughput_Futures<SpinPool>/1/real_time_cv                  3.80 %          3.40 %             5 items_per_second=3.73%
+BM_Throughput_Futures<SpinPool>/2/real_time_mean             3751607 ns      3688525 ns            5 items_per_second=2.97322M/s
+BM_Throughput_Futures<SpinPool>/2/real_time_median           3820622 ns      3842213 ns            5 items_per_second=2.61737M/s
+BM_Throughput_Futures<SpinPool>/2/real_time_stddev           1326379 ns      1262680 ns            5 items_per_second=1.11553M/s
+BM_Throughput_Futures<SpinPool>/2/real_time_cv                 35.35 %         34.23 %             5 items_per_second=37.52%
+BM_Throughput_Futures<SpinPool>/4/real_time_mean            10539342 ns      8740942 ns            5 items_per_second=967.614k/s
+BM_Throughput_Futures<SpinPool>/4/real_time_median           9559473 ns      8491848 ns            5 items_per_second=1.04608M/s
+BM_Throughput_Futures<SpinPool>/4/real_time_stddev           1682599 ns      2479852 ns            5 items_per_second=147.28k/s
+BM_Throughput_Futures<SpinPool>/4/real_time_cv                 15.96 %         28.37 %             5 items_per_second=15.22%
+BM_Throughput_Futures<SpinPool>/8/real_time_mean            18790364 ns     17708333 ns            5 items_per_second=535.021k/s
+BM_Throughput_Futures<SpinPool>/8/real_time_median          18518850 ns     17361111 ns            5 items_per_second=539.99k/s
+BM_Throughput_Futures<SpinPool>/8/real_time_stddev           1533820 ns      1876888 ns            5 items_per_second=43.4327k/s
+BM_Throughput_Futures<SpinPool>/8/real_time_cv                  8.16 %         10.60 %             5 items_per_second=8.12%
+BM_Throughput_Futures<SpinPool>/16/real_time_mean           21606999 ns     20512821 ns            5 items_per_second=464.324k/s
+BM_Throughput_Futures<SpinPool>/16/real_time_median         21966079 ns     20833333 ns            5 items_per_second=455.247k/s
+BM_Throughput_Futures<SpinPool>/16/real_time_stddev          1329520 ns       868569 ns            5 items_per_second=30.708k/s
+BM_Throughput_Futures<SpinPool>/16/real_time_cv                 6.15 %          4.23 %             5 items_per_second=6.61%
+BM_Throughput_Futures<SpinPool>/24/real_time_mean           22945500 ns     22177419 ns            5 items_per_second=435.863k/s
+BM_Throughput_Futures<SpinPool>/24/real_time_median         22852255 ns     22681452 ns            5 items_per_second=437.594k/s
+BM_Throughput_Futures<SpinPool>/24/real_time_stddev           269997 ns       942958 ns            5 items_per_second=5.05832k/s
+BM_Throughput_Futures<SpinPool>/24/real_time_cv                 1.18 %          4.25 %             5 items_per_second=1.16%
+BM_RoundTrip_Idle<ThreadPool>/1/real_time_mean                   817 ns          781 ns            5
+BM_RoundTrip_Idle<ThreadPool>/1/real_time_median                 817 ns          777 ns            5
+BM_RoundTrip_Idle<ThreadPool>/1/real_time_stddev                4.26 ns         15.5 ns            5
+BM_RoundTrip_Idle<ThreadPool>/1/real_time_cv                    0.52 %          1.98 %             5
+BM_RoundTrip_Idle<ThreadPool>/4/real_time_mean                  8657 ns         5233 ns            5
+BM_RoundTrip_Idle<ThreadPool>/4/real_time_median                8909 ns         4863 ns            5
+BM_RoundTrip_Idle<ThreadPool>/4/real_time_stddev                1305 ns         1093 ns            5
+BM_RoundTrip_Idle<ThreadPool>/4/real_time_cv                   15.08 %         20.90 %             5
+BM_RoundTrip_Idle<CvPool>/1/real_time_mean                       819 ns          806 ns            5
+BM_RoundTrip_Idle<CvPool>/1/real_time_median                     814 ns          809 ns            5
+BM_RoundTrip_Idle<CvPool>/1/real_time_stddev                    10.1 ns         32.2 ns            5
+BM_RoundTrip_Idle<CvPool>/1/real_time_cv                        1.23 %          3.99 %             5
+BM_RoundTrip_Idle<CvPool>/4/real_time_mean                     10113 ns         5548 ns            5
+BM_RoundTrip_Idle<CvPool>/4/real_time_median                    9837 ns         5757 ns            5
+BM_RoundTrip_Idle<CvPool>/4/real_time_stddev                     690 ns         1191 ns            5
+BM_RoundTrip_Idle<CvPool>/4/real_time_cv                        6.82 %         21.46 %             5
+BM_RoundTrip_Idle<StopCbPool>/1/real_time_mean                   829 ns          815 ns            5
+BM_RoundTrip_Idle<StopCbPool>/1/real_time_median                 829 ns          811 ns            5
+BM_RoundTrip_Idle<StopCbPool>/1/real_time_stddev                7.27 ns         8.25 ns            5
+BM_RoundTrip_Idle<StopCbPool>/1/real_time_cv                    0.88 %          1.01 %             5
+BM_RoundTrip_Idle<StopCbPool>/4/real_time_mean                  9319 ns         5250 ns            5
+BM_RoundTrip_Idle<StopCbPool>/4/real_time_median                9477 ns         5140 ns            5
+BM_RoundTrip_Idle<StopCbPool>/4/real_time_stddev                 908 ns          644 ns            5
+BM_RoundTrip_Idle<StopCbPool>/4/real_time_cv                    9.74 %         12.26 %             5
+BM_RoundTrip_Idle<SkipNotifyPool>/1/real_time_mean              1038 ns          913 ns            5
+BM_RoundTrip_Idle<SkipNotifyPool>/1/real_time_median            1081 ns          943 ns            5
+BM_RoundTrip_Idle<SkipNotifyPool>/1/real_time_stddev             138 ns         72.3 ns            5
+BM_RoundTrip_Idle<SkipNotifyPool>/1/real_time_cv               13.34 %          7.92 %             5
+BM_RoundTrip_Idle<SkipNotifyPool>/4/real_time_mean             11786 ns         6086 ns            5
+BM_RoundTrip_Idle<SkipNotifyPool>/4/real_time_median           11812 ns         6369 ns            5
+BM_RoundTrip_Idle<SkipNotifyPool>/4/real_time_stddev            1065 ns          655 ns            5
+BM_RoundTrip_Idle<SkipNotifyPool>/4/real_time_cv                9.04 %         10.76 %             5
+BM_RoundTrip_Idle<SpinPool>/1/real_time_mean                     598 ns          598 ns            5
+BM_RoundTrip_Idle<SpinPool>/1/real_time_median                   588 ns          595 ns            5
+BM_RoundTrip_Idle<SpinPool>/1/real_time_stddev                  32.3 ns         33.0 ns            5
+BM_RoundTrip_Idle<SpinPool>/1/real_time_cv                      5.39 %          5.53 %             5
+BM_RoundTrip_Idle<SpinPool>/4/real_time_mean                    1606 ns         1533 ns            5
+BM_RoundTrip_Idle<SpinPool>/4/real_time_median                  1651 ns         1566 ns            5
+BM_RoundTrip_Idle<SpinPool>/4/real_time_stddev                   428 ns          413 ns            5
+BM_RoundTrip_Idle<SpinPool>/4/real_time_cv                     26.63 %         26.93 %             5
+
+D:\Akshay\thread-pool>.\build\benchmarks\Release\micro_bench.exe --benchmark_repetitions=5 --benchmark_report_aggregates_only=true --benchmark_filter="Futures|RoundTrip" --benchmark_enable_random_interleaving=true
+2026-12-05T15:05:07+05:30
+Running .\build\benchmarks\Release\micro_bench.exe
+Run on (24 X 4392 MHz CPU s)
+CPU Caches:
+  L1 Data 48 KiB (x12)
+  L1 Instruction 32 KiB (x12)
+  L2 Unified 1024 KiB (x12)
+  L3 Unified 32768 KiB (x2)
+--------------------------------------------------------------------------------------------------------------------
+Benchmark                                                          Time             CPU   Iterations UserCounters...
+--------------------------------------------------------------------------------------------------------------------
+BM_Throughput_Futures<SpinPool>/16/real_time_mean           21563489 ns     20982143 ns            5 items_per_second=464.375k/s
+BM_Throughput_Futures<SpinPool>/16/real_time_median         21447904 ns     21205357 ns            5 items_per_second=466.246k/s
+BM_Throughput_Futures<SpinPool>/16/real_time_stddev           895741 ns       846303 ns            5 items_per_second=18.8988k/s
+BM_Throughput_Futures<SpinPool>/16/real_time_cv                 4.15 %          4.03 %             5 items_per_second=4.07%
+BM_Throughput_Futures<CvPool>/4/real_time_mean               6805781 ns      6732537 ns            5 items_per_second=1.73098M/s
+BM_Throughput_Futures<CvPool>/4/real_time_median             5107904 ns      5170037 ns            5 items_per_second=1.95775M/s
+BM_Throughput_Futures<CvPool>/4/real_time_stddev             3149956 ns      2983374 ns            5 items_per_second=722.862k/s
+BM_Throughput_Futures<CvPool>/4/real_time_cv                   46.28 %         44.31 %             5 items_per_second=41.76%
+BM_Throughput_Futures<ThreadPool>/4/real_time_mean          12615662 ns     12109375 ns            5 items_per_second=1.02851M/s
+BM_Throughput_Futures<ThreadPool>/4/real_time_median        10278772 ns      9615385 ns            5 items_per_second=972.879k/s
+BM_Throughput_Futures<ThreadPool>/4/real_time_stddev         7018876 ns      6649389 ns            5 items_per_second=546.507k/s
+BM_Throughput_Futures<ThreadPool>/4/real_time_cv               55.64 %         54.91 %             5 items_per_second=53.14%
+BM_RoundTrip_Idle<CvPool>/4/real_time_mean                     10227 ns         5376 ns            5
+BM_RoundTrip_Idle<CvPool>/4/real_time_median                   10689 ns         5568 ns            5
+BM_RoundTrip_Idle<CvPool>/4/real_time_stddev                    1255 ns          679 ns            5
+BM_RoundTrip_Idle<CvPool>/4/real_time_cv                       12.27 %         12.63 %             5
+BM_Throughput_Futures<ThreadPool>/24/real_time_mean         30647466 ns     26616379 ns            5 items_per_second=330.348k/s
+BM_Throughput_Futures<ThreadPool>/24/real_time_median       31779114 ns     27478448 ns            5 items_per_second=314.672k/s
+BM_Throughput_Futures<ThreadPool>/24/real_time_stddev        3530949 ns      4149057 ns            5 items_per_second=44.0813k/s
+BM_Throughput_Futures<ThreadPool>/24/real_time_cv              11.52 %         15.59 %             5 items_per_second=13.34%
+BM_RoundTrip_Idle<ThreadPool>/1/real_time_mean                   917 ns          871 ns            5
+BM_RoundTrip_Idle<ThreadPool>/1/real_time_median                 888 ns          879 ns            5
+BM_RoundTrip_Idle<ThreadPool>/1/real_time_stddev                62.6 ns         46.0 ns            5
+BM_RoundTrip_Idle<ThreadPool>/1/real_time_cv                    6.83 %          5.28 %             5
+BM_RoundTrip_Idle<ThreadPool>/4/real_time_mean                 10828 ns         5992 ns            5
+BM_RoundTrip_Idle<ThreadPool>/4/real_time_median               10907 ns         6223 ns            5
+BM_RoundTrip_Idle<ThreadPool>/4/real_time_stddev                 774 ns         1093 ns            5
+BM_RoundTrip_Idle<ThreadPool>/4/real_time_cv                    7.15 %         18.24 %             5
+BM_Throughput_Futures<SpinPool>/2/real_time_mean             3562669 ns      3541667 ns            5 items_per_second=3.15721M/s
+BM_Throughput_Futures<SpinPool>/2/real_time_median           4262610 ns      4221491 ns            5 items_per_second=2.34598M/s
+BM_Throughput_Futures<SpinPool>/2/real_time_stddev           1246109 ns      1216438 ns            5 items_per_second=1.25492M/s
+BM_Throughput_Futures<SpinPool>/2/real_time_cv                 34.98 %         34.35 %             5 items_per_second=39.75%
+BM_Throughput_Futures<SkipNotifyPool>/16/real_time_mean     25410047 ns     25000000 ns            5 items_per_second=395.154k/s
+BM_Throughput_Futures<SkipNotifyPool>/16/real_time_median   25426833 ns     24884259 ns            5 items_per_second=393.285k/s
+BM_Throughput_Futures<SkipNotifyPool>/16/real_time_stddev    1788283 ns      1755295 ns            5 items_per_second=28.629k/s
+BM_Throughput_Futures<SkipNotifyPool>/16/real_time_cv           7.04 %          7.02 %             5 items_per_second=7.25%
+BM_RoundTrip_Idle<SpinPool>/4/real_time_mean                    1987 ns         1849 ns            5
+BM_RoundTrip_Idle<SpinPool>/4/real_time_median                  2040 ns         1922 ns            5
+BM_RoundTrip_Idle<SpinPool>/4/real_time_stddev                   221 ns          147 ns            5
+BM_RoundTrip_Idle<SpinPool>/4/real_time_cv                     11.12 %          7.94 %             5
+BM_Throughput_Futures<CvPool>/8/real_time_mean              21532319 ns     21316964 ns            5 items_per_second=464.921k/s
+BM_Throughput_Futures<CvPool>/8/real_time_median            21450282 ns     21205357 ns            5 items_per_second=466.194k/s
+BM_Throughput_Futures<CvPool>/8/real_time_stddev              797451 ns       827701 ns            5 items_per_second=16.993k/s
+BM_Throughput_Futures<CvPool>/8/real_time_cv                    3.70 %          3.88 %             5 items_per_second=3.66%
+BM_RoundTrip_Idle<StopCbPool>/1/real_time_mean                   851 ns          829 ns            5
+BM_RoundTrip_Idle<StopCbPool>/1/real_time_median                 856 ns          821 ns            5
+BM_RoundTrip_Idle<StopCbPool>/1/real_time_stddev                35.0 ns         47.6 ns            5
+BM_RoundTrip_Idle<StopCbPool>/1/real_time_cv                    4.11 %          5.74 %             5
+BM_Throughput_Futures<StopCbPool>/8/real_time_mean          26156935 ns     25735294 ns            5 items_per_second=384.629k/s
+BM_Throughput_Futures<StopCbPool>/8/real_time_median        26757441 ns     26194853 ns            5 items_per_second=373.728k/s
+BM_Throughput_Futures<StopCbPool>/8/real_time_stddev         2202235 ns      2365724 ns            5 items_per_second=34.5536k/s
+BM_Throughput_Futures<StopCbPool>/8/real_time_cv                8.42 %          9.19 %             5 items_per_second=8.98%
+BM_Throughput_Futures<ThreadPool>/1/real_time_mean           2329206 ns      2321708 ns            5 items_per_second=4.31836M/s
+BM_Throughput_Futures<ThreadPool>/1/real_time_median         2259317 ns      2253135 ns            5 items_per_second=4.42612M/s
+BM_Throughput_Futures<ThreadPool>/1/real_time_stddev          207854 ns       215183 ns            5 items_per_second=351.334k/s
+BM_Throughput_Futures<ThreadPool>/1/real_time_cv                8.92 %          9.27 %             5 items_per_second=8.14%
+BM_Throughput_Futures<SkipNotifyPool>/1/real_time_mean       1632548 ns      1635174 ns            5 items_per_second=6.12719M/s
+BM_Throughput_Futures<SkipNotifyPool>/1/real_time_median     1646822 ns      1635174 ns            5 items_per_second=6.0723M/s
+BM_Throughput_Futures<SkipNotifyPool>/1/real_time_stddev       30876 ns        25694 ns            5 items_per_second=118.396k/s
+BM_Throughput_Futures<SkipNotifyPool>/1/real_time_cv            1.89 %          1.57 %             5 items_per_second=1.93%
+BM_RoundTrip_Idle<SkipNotifyPool>/1/real_time_mean               883 ns          862 ns            5
+BM_RoundTrip_Idle<SkipNotifyPool>/1/real_time_median             879 ns          870 ns            5
+BM_RoundTrip_Idle<SkipNotifyPool>/1/real_time_stddev            26.9 ns         22.5 ns            5
+BM_RoundTrip_Idle<SkipNotifyPool>/1/real_time_cv                3.05 %          2.62 %             5
+BM_Throughput_Futures<StopCbPool>/4/real_time_mean           4918447 ns      4924842 ns            5 items_per_second=2.13487M/s
+BM_Throughput_Futures<StopCbPool>/4/real_time_median         4183990 ns      4252373 ns            5 items_per_second=2.39006M/s
+BM_Throughput_Futures<StopCbPool>/4/real_time_stddev         1247739 ns      1199822 ns            5 items_per_second=502.211k/s
+BM_Throughput_Futures<StopCbPool>/4/real_time_cv               25.37 %         24.36 %             5 items_per_second=23.52%
+BM_Throughput_Futures<CvPool>/2/real_time_mean               3499766 ns      3481834 ns            5 items_per_second=3.11516M/s
+BM_Throughput_Futures<CvPool>/2/real_time_median             3464744 ns      3460208 ns            5 items_per_second=2.88622M/s
+BM_Throughput_Futures<CvPool>/2/real_time_stddev             1118489 ns      1109073 ns            5 items_per_second=1.01897M/s
+BM_Throughput_Futures<CvPool>/2/real_time_cv                   31.96 %         31.85 %             5 items_per_second=32.71%
+BM_Throughput_Futures<CvPool>/24/real_time_mean             25419964 ns     25115741 ns            5 items_per_second=393.646k/s
+BM_Throughput_Futures<CvPool>/24/real_time_median           25327681 ns     24884259 ns            5 items_per_second=394.825k/s
+BM_Throughput_Futures<CvPool>/24/real_time_stddev             726380 ns       877648 ns            5 items_per_second=11.1475k/s
+BM_Throughput_Futures<CvPool>/24/real_time_cv                   2.86 %          3.49 %             5 items_per_second=2.83%
+BM_Throughput_Futures<CvPool>/16/real_time_mean             25332726 ns     25104167 ns            5 items_per_second=396.087k/s
+BM_Throughput_Futures<CvPool>/16/real_time_median           25898190 ns     25520833 ns            5 items_per_second=386.127k/s
+BM_Throughput_Futures<CvPool>/16/real_time_stddev            1581698 ns      1622126 ns            5 items_per_second=26.8523k/s
+BM_Throughput_Futures<CvPool>/16/real_time_cv                   6.24 %          6.46 %             5 items_per_second=6.78%
+BM_RoundTrip_Idle<SpinPool>/1/real_time_mean                     490 ns          481 ns            5
+BM_RoundTrip_Idle<SpinPool>/1/real_time_median                   463 ns          457 ns            5
+BM_RoundTrip_Idle<SpinPool>/1/real_time_stddev                  42.2 ns         38.0 ns            5
+BM_RoundTrip_Idle<SpinPool>/1/real_time_cv                      8.61 %          7.90 %             5
+BM_Throughput_Futures<SpinPool>/24/real_time_mean           23605724 ns     22379032 ns            5 items_per_second=423.804k/s
+BM_Throughput_Futures<SpinPool>/24/real_time_median         23666406 ns     22681452 ns            5 items_per_second=422.54k/s
+BM_Throughput_Futures<SpinPool>/24/real_time_stddev           541031 ns       915620 ns            5 items_per_second=9.71861k/s
+BM_Throughput_Futures<SpinPool>/24/real_time_cv                 2.29 %          4.09 %             5 items_per_second=2.29%
+BM_Throughput_Futures<CvPool>/1/real_time_mean               1625629 ns      1593960 ns            5 items_per_second=6.177M/s
+BM_Throughput_Futures<CvPool>/1/real_time_median             1587728 ns      1572987 ns            5 items_per_second=6.29831M/s
+BM_Throughput_Futures<CvPool>/1/real_time_stddev              122065 ns       141666 ns            5 items_per_second=425.294k/s
+BM_Throughput_Futures<CvPool>/1/real_time_cv                    7.51 %          8.89 %             5 items_per_second=6.89%
+BM_Throughput_Futures<SkipNotifyPool>/4/real_time_mean       5903133 ns      5687500 ns            5 items_per_second=2.13933M/s
+BM_Throughput_Futures<SkipNotifyPool>/4/real_time_median     3880010 ns      3750000 ns            5 items_per_second=2.57731M/s
+BM_Throughput_Futures<SkipNotifyPool>/4/real_time_stddev     3943247 ns      3817108 ns            5 items_per_second=868.87k/s
+BM_Throughput_Futures<SkipNotifyPool>/4/real_time_cv           66.80 %         67.11 %             5 items_per_second=40.61%
+BM_Throughput_Futures<ThreadPool>/8/real_time_mean          23092272 ns     22253788 ns            5 items_per_second=439.82k/s
+BM_Throughput_Futures<ThreadPool>/8/real_time_median        21592718 ns     20833333 ns            5 items_per_second=463.119k/s
+BM_Throughput_Futures<ThreadPool>/8/real_time_stddev         3279059 ns      3297440 ns            5 items_per_second=59.7153k/s
+BM_Throughput_Futures<ThreadPool>/8/real_time_cv               14.20 %         14.82 %             5 items_per_second=13.58%
+BM_Throughput_Futures<SkipNotifyPool>/2/real_time_mean       3403617 ns      3371416 ns            5 items_per_second=3.26392M/s
+BM_Throughput_Futures<SkipNotifyPool>/2/real_time_median     3439407 ns      3416219 ns            5 items_per_second=2.90748M/s
+BM_Throughput_Futures<SkipNotifyPool>/2/real_time_stddev     1185039 ns      1156850 ns            5 items_per_second=1.18471M/s
+BM_Throughput_Futures<SkipNotifyPool>/2/real_time_cv           34.82 %         34.31 %             5 items_per_second=36.30%
+BM_RoundTrip_Idle<CvPool>/1/real_time_mean                       873 ns          847 ns            5
+BM_RoundTrip_Idle<CvPool>/1/real_time_median                     875 ns          851 ns            5
+BM_RoundTrip_Idle<CvPool>/1/real_time_stddev                    14.2 ns         14.8 ns            5
+BM_RoundTrip_Idle<CvPool>/1/real_time_cv                        1.62 %          1.75 %             5
+BM_Throughput_Futures<SpinPool>/1/real_time_mean             1658424 ns      1651481 ns            5 items_per_second=6.0374M/s
+BM_Throughput_Futures<SpinPool>/1/real_time_median           1634972 ns      1637244 ns            5 items_per_second=6.11631M/s
+BM_Throughput_Futures<SpinPool>/1/real_time_stddev             66920 ns        59557 ns            5 items_per_second=234.956k/s
+BM_Throughput_Futures<SpinPool>/1/real_time_cv                  4.04 %          3.61 %             5 items_per_second=3.89%
+BM_Throughput_Futures<SkipNotifyPool>/8/real_time_mean      22940740 ns     22886029 ns            5 items_per_second=438.778k/s
+BM_Throughput_Futures<SkipNotifyPool>/8/real_time_median    22464588 ns     22518382 ns            5 items_per_second=445.145k/s
+BM_Throughput_Futures<SkipNotifyPool>/8/real_time_stddev     2152173 ns      2260730 ns            5 items_per_second=38.3487k/s
+BM_Throughput_Futures<SkipNotifyPool>/8/real_time_cv            9.38 %          9.88 %             5 items_per_second=8.74%
+BM_Throughput_Futures<StopCbPool>/1/real_time_mean           1643808 ns      1623845 ns            5 items_per_second=6.09411M/s
+BM_Throughput_Futures<StopCbPool>/1/real_time_median         1640286 ns      1623845 ns            5 items_per_second=6.0965M/s
+BM_Throughput_Futures<StopCbPool>/1/real_time_stddev           78441 ns        67510 ns            5 items_per_second=279.698k/s
+BM_Throughput_Futures<StopCbPool>/1/real_time_cv                4.77 %          4.16 %             5 items_per_second=4.59%
+BM_Throughput_Futures<SpinPool>/4/real_time_mean            11449473 ns     11000000 ns            5 items_per_second=997.099k/s
+BM_Throughput_Futures<SpinPool>/4/real_time_median          13544924 ns     13125000 ns            5 items_per_second=738.284k/s
+BM_Throughput_Futures<SpinPool>/4/real_time_stddev           3831144 ns      3739569 ns            5 items_per_second=474.222k/s
+BM_Throughput_Futures<SpinPool>/4/real_time_cv                 33.46 %         34.00 %             5 items_per_second=47.56%
+BM_Throughput_Futures<StopCbPool>/2/real_time_mean           3273368 ns      3257576 ns            5 items_per_second=3.43497M/s
+BM_Throughput_Futures<StopCbPool>/2/real_time_median         2413373 ns      2367424 ns            5 items_per_second=4.14358M/s
+BM_Throughput_Futures<StopCbPool>/2/real_time_stddev         1300771 ns      1306767 ns            5 items_per_second=1.19671M/s
+BM_Throughput_Futures<StopCbPool>/2/real_time_cv               39.74 %         40.11 %             5 items_per_second=34.84%
+BM_Throughput_Futures<SkipNotifyPool>/24/real_time_mean     23689124 ns     23069853 ns            5 items_per_second=425.029k/s
+BM_Throughput_Futures<SkipNotifyPool>/24/real_time_median   25133650 ns     23897059 ns            5 items_per_second=397.873k/s
+BM_Throughput_Futures<SkipNotifyPool>/24/real_time_stddev    2137011 ns      1637733 ns            5 items_per_second=40.1325k/s
+BM_Throughput_Futures<SkipNotifyPool>/24/real_time_cv           9.02 %          7.10 %             5 items_per_second=9.44%
+BM_Throughput_Futures<ThreadPool>/2/real_time_mean           6224941 ns      6250000 ns            5 items_per_second=1.75844M/s
+BM_Throughput_Futures<ThreadPool>/2/real_time_median         7372490 ns      7457386 ns            5 items_per_second=1.35639M/s
+BM_Throughput_Futures<ThreadPool>/2/real_time_stddev         1923311 ns      1918107 ns            5 items_per_second=617.347k/s
+BM_Throughput_Futures<ThreadPool>/2/real_time_cv               30.90 %         30.69 %             5 items_per_second=35.11%
+BM_Throughput_Futures<ThreadPool>/16/real_time_mean         29212550 ns     26375000 ns            5 items_per_second=342.716k/s
+BM_Throughput_Futures<ThreadPool>/16/real_time_median       29147172 ns     26250000 ns            5 items_per_second=343.086k/s
+BM_Throughput_Futures<ThreadPool>/16/real_time_stddev        1106629 ns      2044428 ns            5 items_per_second=13.1313k/s
+BM_Throughput_Futures<ThreadPool>/16/real_time_cv               3.79 %          7.75 %             5 items_per_second=3.83%
+BM_Throughput_Futures<StopCbPool>/16/real_time_mean         24690946 ns     24121094 ns            5 items_per_second=405.821k/s
+BM_Throughput_Futures<StopCbPool>/16/real_time_median       24713841 ns     23925781 ns            5 items_per_second=404.632k/s
+BM_Throughput_Futures<StopCbPool>/16/real_time_stddev        1256802 ns      1124108 ns            5 items_per_second=20.0155k/s
+BM_Throughput_Futures<StopCbPool>/16/real_time_cv               5.09 %          4.66 %             5 items_per_second=4.93%
+BM_Throughput_Futures<SpinPool>/8/real_time_mean            19033128 ns     18832237 ns            5 items_per_second=535.921k/s
+BM_Throughput_Futures<SpinPool>/8/real_time_median          18034374 ns     18092105 ns            5 items_per_second=554.497k/s
+BM_Throughput_Futures<SpinPool>/8/real_time_stddev           3046325 ns      3041096 ns            5 items_per_second=82.4218k/s
+BM_Throughput_Futures<SpinPool>/8/real_time_cv                 16.01 %         16.15 %             5 items_per_second=15.38%
+BM_Throughput_Futures<StopCbPool>/24/real_time_mean         25272519 ns     25208333 ns            5 items_per_second=396.423k/s
+BM_Throughput_Futures<StopCbPool>/24/real_time_median       25486897 ns     25000000 ns            5 items_per_second=392.358k/s
+BM_Throughput_Futures<StopCbPool>/24/real_time_stddev        1187783 ns      1199048 ns            5 items_per_second=19.6044k/s
+BM_Throughput_Futures<StopCbPool>/24/real_time_cv               4.70 %          4.76 %             5 items_per_second=4.95%
+BM_RoundTrip_Idle<SkipNotifyPool>/4/real_time_mean              9181 ns         4801 ns            5
+BM_RoundTrip_Idle<SkipNotifyPool>/4/real_time_median           10626 ns         4427 ns            5
+BM_RoundTrip_Idle<SkipNotifyPool>/4/real_time_stddev            2249 ns         1396 ns            5
+BM_RoundTrip_Idle<SkipNotifyPool>/4/real_time_cv               24.49 %         29.07 %             5
+BM_RoundTrip_Idle<StopCbPool>/4/real_time_mean                  9507 ns         5245 ns            5
+BM_RoundTrip_Idle<StopCbPool>/4/real_time_median                9754 ns         4995 ns            5
+BM_RoundTrip_Idle<StopCbPool>/4/real_time_stddev                 666 ns          558 ns            5
+BM_RoundTrip_Idle<StopCbPool>/4/real_time_cv                    7.01 %         10.65 %             5
+
+D:\Akshay\thread-pool> 

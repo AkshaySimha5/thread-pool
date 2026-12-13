@@ -81,10 +81,18 @@ under a sanitizer.
 ### Sanitizers (not yet run by the author)
 
 `-DTHREAD_POOL_SANITIZE=thread|address|undefined` adds the matching
-`-fsanitize=` flag for GCC and Clang. All development so far has been on
-Windows, and these builds have not been run there. ThreadSanitizer is not
-available with MSVC and is unreliable with MinGW, so the intended route is
-WSL or a Linux machine; use a separate build directory per sanitizer.
+`-fsanitize=` flag for GCC and Clang; with MSVC the option is ignored.
+All development so far has been on Windows, where these builds cannot be
+used with the MinGW-w64 toolchains (checked on the author's machine with
+an empty program):
+
+| Toolchain | `thread` | `address` | `undefined` |
+|---|---|---|---|
+| MinGW-w64 GCC 14.2.0 | fails to link | fails to link | fails to link |
+| Clang 19.1.7 (MinGW target) | option rejected | fails to link | links, with a linker warning |
+
+So the intended route for ThreadSanitizer is WSL, a Linux machine or a
+Linux CI runner; use a separate build directory per sanitizer.
 
 ```bash
 cmake -S . -B build-tsan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DTHREAD_POOL_SANITIZE=thread
@@ -224,10 +232,14 @@ threads, so the benchmark thread's CPU time would be meaningless.
 - `cv` only measures spread inside one run of the program. Results can
   also shift between separate invocations and between days (for example
   1.75M versus 2.76M tasks/sec for the same row, each with cv around 2%,
-  or a whole toolchain moving from about 90k to about 160k tasks/sec at 24
-  workers). **Run each benchmark at least twice in separate invocations**,
-  compare pools only within the same invocation, and only trust differences
-  that appear in both.
+  or GCC's `ThreadPool` at 16 workers measuring 164k in one invocation and
+  104k in the next). **Run each benchmark at least twice in separate
+  invocations**, compare pools only within the same invocation, and only
+  trust differences that appear in both.
+- **Run one benchmark process at a time.** Two benchmark runs in different
+  terminals compete for the same cores and contaminate each other; this
+  happened twice in the published sessions (see the README's Setup
+  section). Wait for one run to finish before starting the next.
 - With one submitting thread, use at most `hardware_concurrency() - 1`
   workers for a fair row; the largest worker count in the default sweep
   oversubscribes the CPU.
