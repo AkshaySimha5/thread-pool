@@ -99,8 +99,10 @@ ctest --test-dir build-gcc --output-on-failure
 
 ### Verified environment
 
-Everything below was built and run on one machine: Windows 11, AMD Ryzen 9
-9900X. Linux and macOS have not been tried.
+The toolchains and all benchmark results below are from one machine:
+Windows 11, AMD Ryzen 9 9900X. Linux builds and sanitizer runs happen only
+on GitHub Actions (see "Continuous integration" below). macOS has not been
+tried.
 
 | Toolchain | Tests | Benchmarks |
 |---|---|---|
@@ -115,10 +117,36 @@ The CMake option for sanitizer builds (`-DTHREAD_POOL_SANITIZE=...`) exists
 but cannot be used on this machine: with these MinGW-w64 toolchains, GCC
 fails to link `thread`, `address` and `undefined`, and Clang rejects
 `thread` and fails to link `address` (only `undefined` links). With MSVC
-the option is ignored. No sanitizer run has been done yet: a GitHub
-Actions workflow now runs ThreadSanitizer, AddressSanitizer and
-UndefinedBehaviorSanitizer on Linux (see [docs/ci.md](docs/ci.md)), and its
-results will be recorded here once a run has been checked.
+the option is ignored. Sanitizers therefore run on Linux in CI.
+
+### Continuous integration
+
+A GitHub Actions workflow ([docs/ci.md](docs/ci.md)) builds and runs
+`ctest` (`thread_pool_test`, `post_terminate_test`, `baseline_pool_test`)
+on every push to `main`. Run #2 (commit `9e5c405`, which includes `post`)
+passed all 11 jobs:
+
+| Platform | Compilers | Build | Result |
+|---|---|---|---|
+| Ubuntu 24.04 | GCC, Clang | Debug + ThreadSanitizer | pass |
+| Ubuntu 24.04 | GCC, Clang | Debug + AddressSanitizer (leak checks on) | pass |
+| Ubuntu 24.04 | GCC, Clang | Debug + UndefinedBehaviorSanitizer (halt on first finding) | pass |
+| Ubuntu 24.04 | GCC, Clang | Release, plus a benchmark smoke run | pass |
+| Windows Server 2022 | MSVC | Release, plus a benchmark smoke run | pass |
+| Windows Server 2022 | MSYS2 UCRT64 GCC, Clang (libstdc++) | Release | pass |
+
+What this does and does not show:
+
+- The runners use their own compiler versions (Ubuntu 24.04's and MSYS2's
+  defaults at the time of the run, the runner image's Visual Studio), not
+  the versions in the table above.
+- A sanitizer only checks what the tests execute, and ThreadSanitizer only
+  sees interleavings that happen in that run. One clean run per
+  configuration is evidence, not proof, of no data races.
+- `tsan.supp` hides one known false positive in libstdc++'s exception
+  handling (`std::__future_base::_Result`); nothing else is suppressed.
+- Benchmark numbers from the runners are not used (shared virtual
+  machines; the smoke run only checks that `micro_bench` runs).
 
 ## Design notes
 
@@ -146,8 +174,9 @@ results will be recorded here once a run has been checked.
   worker about to sleep then either sees the new task or is already
   counted; extra notifies are possible, missing ones are not. Reading the
   count outside the lock would be a data race (the test suite does not
-  detect it in plain runs; ThreadSanitizer is the intended tool, but it is
-  not available with the toolchains used so far).
+  detect it in plain runs). ThreadSanitizer in CI reports no race in the
+  current version, which reads the count under the lock; the
+  outside-the-lock variant has not been written or tested.
 - **Cost per task** with `submit` is at least two heap allocations (the
   `packaged_task` shared state and the `Task` model) plus one virtual
   call, by construction; with `post` it is one allocation (the `Task`
@@ -743,8 +772,9 @@ cv under 5%.
 - Switch `ThreadPool` to `stop_callback` plus a plain
   `condition_variable` (the `StopCbPool` design): with `post`,
   `ThreadPool` is 1.7x to 3.1x slower than `StopCbPool` at 1 worker on
-  GCC and MSVC, and 1.6x to 1.8x at 24 workers on MSVC. Ideally
-  after a ThreadSanitizer run (needs Linux or WSL).
+  GCC and MSVC, and 1.6x to 1.8x at 24 workers on MSVC. `StopCbPool`
+  already passes ThreadSanitizer in CI (through `baseline_pool_test`), and
+  CI will check `ThreadPool` after the switch.
 - Batched submit (one lock and one wake-up per batch), measured against
   `post`: at 16 to 24 workers removing the future changed nothing on GCC
   and Clang, which leaves the mutex and the wake-up.
@@ -767,9 +797,9 @@ cv under 5%.
       worker counts it never skipped a notify)
 - [x] Producer-versus-worker diagnostic (`submit_share`, `notify_share`):
       the submitting thread is the bottleneck from 4 workers up
-- [ ] Sanitizer runs: GitHub Actions workflow added (Linux TSan, ASan,
-      UBSan with GCC and Clang, plus Windows MSVC and MinGW builds); not
-      yet recorded as passing
+- [x] CI with sanitizers: GitHub Actions, Linux TSan, ASan and UBSan
+      with GCC and Clang, plus Linux and Windows (MSVC, MinGW) builds;
+      all 11 jobs pass
 - [ ] Batched submit
 - [ ] Thread pinning and placement experiment
 - [ ] Task-granularity benchmark

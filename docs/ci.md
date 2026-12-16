@@ -182,15 +182,16 @@ gh run view --log-failed
 They list recent runs, follow the latest run live, start a run by hand,
 and print only the failed steps' logs.
 
-## After the first green run
+## After a change
 
-- **Update the README.** It currently says no sanitizer run has been done.
-  Record which sanitizers passed, on which compilers, and the commit the
-  run tested (shown on the run's page). Docs follow
-  results, so this is only done once a run has actually passed.
-- **Optional status badge.** Add this line under the title in `README.md`
-  to show the latest result of `main`:
+The README's "Continuous integration" section names the run and commit
+its results come from. When a later change matters for correctness (for
+example switching `ThreadPool`'s wake-up design), update it to the run
+that tested that change.
 
-  ```markdown
-  ![CI](https://github.com/<your-user>/thread-pool/actions/workflows/ci.yml/badge.svg)
-  ```
+Optional status badge: add this line under the title in `README.md` to
+show the latest result of `main`:
+
+```markdown
+![CI](https://github.com/AkshaySimha5/thread-pool/actions/workflows/ci.yml/badge.svg)
+```
