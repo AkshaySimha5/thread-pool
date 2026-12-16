@@ -1,0 +1,166 @@
+# Continuous integration: build and test on every push and pull request, and
+# on demand (Actions tab -> CI -> "Run workflow").
+#
+#   linux-sanitizers  GCC and Clang with ThreadSanitizer, AddressSanitizer and
+#                     UndefinedBehaviorSanitizer (Debug). These cannot run on
+#                     the author's Windows toolchains, so this is where they run.
+#   linux-release     GCC and Clang, Release, plus a short benchmark smoke run.
+#   windows-msvc      MSVC, Release (the toolchain behind the published results).
+#   windows-mingw     MSYS2 MINGW64: GCC and Clang with libstdc++, like the
+#                     author's MinGW-w64 setup.
+#
+# Benchmarks are enabled in every job so that baseline_pool_test (the
+# comparison pools' test) is built too; Google Benchmark is downloaded by
+# CMake. Benchmark NUMBERS from CI runners are not used anywhere: shared
+# virtual machines are far too noisy. See docs/ci.md.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch cancels the older, still running run.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux-sanitizers:
+    name: Linux ${{ matrix.compiler }} ${{ matrix.sanitizer }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc, clang]
+        sanitizer: [thread, address, undefined]
+    env:
+      # Make a UBSan finding fail the test instead of only printing it.
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+      ASAN_OPTIONS: detect_leaks=1
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      # Recent Ubuntu kernels randomise memory layout more than older
+      # ThreadSanitizer runtimes accept ("unexpected memory mapping");
+      # lowering the entropy for this job avoids that.
+      - name: Allow ThreadSanitizer's memory layout
+        if: matrix.sanitizer == 'thread'
+        run: sudo sysctl vm.mmap_rnd_bits=28
+
+      - name: Configure
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_CXX_COMPILER=${{ matrix.compiler == 'gcc' && 'g++' || 'clang++' }}
+          -DTHREAD_POOL_SANITIZE=${{ matrix.sanitizer }}
+          -DTHREAD_POOL_BUILD_BENCHMARKS=ON
+
+      # Only the test programs: micro_bench is not needed under a sanitizer.
+      - name: Build tests
+        run: cmake --build build --target thread_pool_test post_terminate_test baseline_pool_test
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  linux-release:
+    name: Linux ${{ matrix.compiler }} Release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc, clang]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      - name: Configure
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_CXX_COMPILER=${{ matrix.compiler == 'gcc' && 'g++' || 'clang++' }}
+          -DTHREAD_POOL_BUILD_BENCHMARKS=ON
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+      # Checks that the benchmark binary runs; the numbers are ignored.
+      - name: Benchmark smoke run
+        run: ./build/benchmarks/micro_bench --benchmark_filter='Throughput_Post<ThreadPool>/1/' --benchmark_min_time=0.05s
+
+  windows-msvc:
+    name: Windows MSVC Release
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -DTHREAD_POOL_BUILD_BENCHMARKS=ON
+
+      - name: Build
+        run: cmake --build build --config Release -j
+
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Benchmark smoke run
+        run: .\build\benchmarks\Release\micro_bench.exe "--benchmark_filter=Throughput_Post<ThreadPool>/1/" --benchmark_min_time=0.05s
+
+  windows-mingw:
+    name: Windows MinGW ${{ matrix.compiler }} Release
+    runs-on: windows-2022
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc, clang]
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+
+      # MINGW64: GCC and Clang both use libstdc++, as on the author's machine.
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-clang
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
+            git
+
+      - name: Toolchain versions
+        run: |
+          g++ --version | head -1
+          clang++ --version | head -1
+
+      - name: Configure
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_CXX_COMPILER=${{ matrix.compiler == 'gcc' && 'g++' || 'clang++' }}
+          -DTHREAD_POOL_BUILD_BENCHMARKS=ON
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure

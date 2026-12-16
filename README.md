@@ -69,6 +69,9 @@ benchmarks/
                            wake-up experiments SkipNotifyPool, SpinPool
     baseline_pool_test.cpp correctness test for the comparison pools (ctest)
 docs/build.md              build, test, sanitizer and benchmark commands
+docs/ci.md                 GitHub Actions: what runs, how to watch, trigger
+                           and read a run
+.github/workflows/ci.yml   CI: Linux sanitizers, Linux/Windows builds and tests
 docs/results/              raw benchmark output behind the tables below
 docs/figures/              charts drawn from docs/results by tools/plot_bench.py
 tools/plot_bench.py        plots benchmark logs or JSON (Python, matplotlib)
@@ -112,7 +115,10 @@ The CMake option for sanitizer builds (`-DTHREAD_POOL_SANITIZE=...`) exists
 but cannot be used on this machine: with these MinGW-w64 toolchains, GCC
 fails to link `thread`, `address` and `undefined`, and Clang rejects
 `thread` and fails to link `address` (only `undefined` links). With MSVC
-the option is ignored. No sanitizer run has been done.
+the option is ignored. No sanitizer run has been done yet: a GitHub
+Actions workflow now runs ThreadSanitizer, AddressSanitizer and
+UndefinedBehaviorSanitizer on Linux (see [docs/ci.md](docs/ci.md)), and its
+results will be recorded here once a run has been checked.
 
 ## Design notes
 
@@ -761,8 +767,9 @@ cv under 5%.
       worker counts it never skipped a notify)
 - [x] Producer-versus-worker diagnostic (`submit_share`, `notify_share`):
       the submitting thread is the bottleneck from 4 workers up
-- [ ] Sanitizer runs (e.g. ThreadSanitizer via WSL); the build option exists
-      but has not been run
+- [ ] Sanitizer runs: GitHub Actions workflow added (Linux TSan, ASan,
+      UBSan with GCC and Clang, plus Windows MSVC and MinGW builds); not
+      yet recorded as passing
 - [ ] Batched submit
 - [ ] Thread pinning and placement experiment
 - [ ] Task-granularity benchmark

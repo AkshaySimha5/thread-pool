@@ -95,7 +95,9 @@ an empty program):
 | Clang 19.1.7 (MinGW target) | option rejected | fails to link | links, with a linker warning |
 
 So the intended route for ThreadSanitizer is WSL, a Linux machine or a
-Linux CI runner; use a separate build directory per sanitizer.
+Linux CI runner; use a separate build directory per sanitizer. The
+project's GitHub Actions workflow does this on every push (see
+[ci.md](ci.md)); the commands below are for a Linux machine of your own.
 
 ```bash
 cmake -S . -B build-tsan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DTHREAD_POOL_SANITIZE=thread

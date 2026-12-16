@@ -1,0 +1,187 @@
+# Continuous integration (GitHub Actions)
+
+The workflow is `.github/workflows/ci.yml`. It builds the project and runs
+`ctest` on GitHub's machines: on Linux with sanitizers (which cannot run on
+the author's Windows toolchains), and on Windows with MSVC and MinGW.
+
+## What runs
+
+11 jobs per run, all in parallel:
+
+| Job | Machine | What it does |
+|---|---|---|
+| `Linux gcc thread`, `Linux clang thread` | Ubuntu 24.04 | Debug build with ThreadSanitizer; runs `thread_pool_test`, `post_terminate_test`, `baseline_pool_test`. Reports data races |
+| `Linux gcc address`, `Linux clang address` | Ubuntu 24.04 | Same with AddressSanitizer: use-after-free, buffer overflows, leaks |
+| `Linux gcc undefined`, `Linux clang undefined` | Ubuntu 24.04 | Same with UndefinedBehaviorSanitizer (set to fail on the first finding) |
+| `Linux gcc Release`, `Linux clang Release` | Ubuntu 24.04 | Full Release build (library, example, tests, benchmarks), `ctest`, and a short benchmark smoke run |
+| `Windows MSVC Release` | Windows Server 2022 | Release build with the runner's Visual Studio, `ctest`, smoke run |
+| `Windows MinGW gcc Release`, `Windows MinGW clang Release` | Windows Server 2022, MSYS2 MINGW64 | GCC and Clang with libstdc++, as on the author's machine |
+
+Things to know:
+
+- **Compiler versions differ from the published results.** The runners
+  have whatever Ubuntu 24.04, Visual Studio 2022 and MSYS2 currently ship
+  (the MinGW jobs print theirs in the "Toolchain versions" step). The
+  README's verified versions (MSVC 19.51, GCC 14.2.0, Clang 19.1.7) are
+  the author's machine.
+- **Benchmark numbers from CI are not used.** Runners are shared virtual
+  machines, so their timings are far too noisy. The smoke run only checks
+  that `micro_bench` starts and runs.
+- **A run starts** on every push to `main`, on every pull request, and when
+  you start it by hand (below).
+- **A newer push cancels the older run** on the same branch, if that run is
+  still going.
+
+## Cost
+
+- **Public repository:** GitHub's standard runners are free.
+- **Private repository:** runs use the account's monthly Actions minutes,
+  and Windows minutes count more than Linux ones. Check the current
+  allowance on GitHub's "About billing for GitHub Actions" page before
+  relying on this.
+- **Checking which one you have:** your repository's page shows "Public" or
+  "Private" next to its name. Settings → General → "Danger Zone" also shows
+  the visibility.
+
+## 1. Push the workflow
+
+From the repo root:
+
+```powershell
+git add .github/workflows/ci.yml benchmarks/CMakeLists.txt docs/ci.md docs/build.md README.md
+```
+
+```powershell
+git commit -m "ci: Add GitHub Actions with Linux sanitizers and Windows builds"
+```
+
+```powershell
+git push
+```
+
+The push to `main` starts the first run.
+
+## 2. Watch a run
+
+1. Open the repository on GitHub and click the **Actions** tab, or go
+   straight to `https://github.com/<your-user>/thread-pool/actions`.
+2. The newest run is at the top, named after the commit message. A yellow
+   dot means it is running, a green tick that it passed, and a red cross
+   that it failed.
+3. Click the run to see its 11 jobs on the left.
+4. Click a job to see its steps. Click a step (for example **Test**) to
+   expand its log. The ctest output is there, and a sanitizer report
+   appears inside it.
+5. Your commit on the repository's front page and in the commit list also
+   shows the tick or cross. Hover over it for a summary of the jobs.
+
+By default, GitHub emails you when a run you triggered fails. You can
+change that under your profile picture → Settings → Notifications →
+"Actions".
+
+## 3. Start a run by hand
+
+Use this to re-test without a new commit, for example to see whether a
+failure repeats.
+
+1. Go to **Actions**.
+2. In the left list, click **CI**.
+3. On the right, click **Run workflow**, keep the branch `main`, then click
+   the green **Run workflow** button.
+4. The new run appears in the list after a few seconds (refresh if it
+   doesn't).
+
+## 4. Re-run failed jobs
+
+Open the run and click **Re-run jobs** (top right):
+
+- **Re-run failed jobs** repeats only the red ones.
+- **Re-run all jobs** repeats everything.
+
+A job that fails once and then passes on a re-run points to an
+intermittent (timing-dependent) problem. That is exactly what concurrency
+bugs look like, so keep the failing log before re-running (see "Report a
+failure" below).
+
+## 5. Pull requests
+
+If you work on a branch and open a pull request, the same jobs run on it.
+Their results appear at the bottom of the pull request as "checks", so you
+can see before merging whether the change broke anything.
+
+## 6. Reading a failure
+
+| What the log shows | Meaning |
+|---|---|
+| `WARNING: ThreadSanitizer: data race` | Two threads accessed the same memory without synchronisation. The report lists both stacks ("Write of size ... by thread T1" / "Previous read ... by thread T2") and where the threads were created |
+| `ThreadSanitizer: lock-order-inversion (potential deadlock)` | Two mutexes taken in opposite orders on different paths |
+| `ERROR: AddressSanitizer: heap-use-after-free` (or `stack-use-after-scope`, `heap-buffer-overflow`) | Memory used after it was freed or outside its bounds; the report shows where it was allocated, freed and used |
+| `ERROR: LeakSanitizer: detected memory leaks` | Memory never freed at exit |
+| `runtime error:` (from UBSan) | Undefined behaviour, for example signed overflow or a misaligned access |
+| `***Timeout` in ctest | A test ran longer than 120 s (60 s for `post_terminate_test`): most likely a hang, for example a lost wake-up |
+| `FAIL tests/...cpp:NN  <condition>` | A `CHECK` in a test failed at that line |
+| A compiler error in "Build" | The code does not compile with that compiler version. The runners' compilers are newer or older than the author's |
+| An error in "Configure" or in `setup-msys2` | A problem with the build setup or the runner, not the code. Try a re-run |
+
+`tsan.supp` is applied automatically by `ctest`. It hides one known false
+positive inside libstdc++'s exception handling. A report that mentions
+`std::__future_base::_Result` and `~_Result` is that one; anything else is
+not suppressed.
+
+## Report a failure
+
+Copy the failing step's log, or at least the sanitizer report from
+`WARNING:`/`ERROR:` to the end of that report:
+
+- Expand the step and select the text, or
+- click the gear icon at the top right of the job log → **Download log
+  archive**.
+
+Then paste it into the conversation with Claude, or open an issue.
+
+## Optional: the GitHub CLI
+
+Everything above works in the browser. If you prefer the terminal, install
+the GitHub CLI and sign in once:
+
+```powershell
+winget install --id GitHub.cli
+```
+
+```powershell
+gh auth login
+```
+
+Then, from the repo root:
+
+```powershell
+gh run list --workflow CI --limit 5
+```
+
+```powershell
+gh run watch
+```
+
+```powershell
+gh workflow run CI --ref main
+```
+
+```powershell
+gh run view --log-failed
+```
+
+They list recent runs, follow the latest run live, start a run by hand,
+and print only the failed steps' logs.
+
+## After the first green run
+
+- **Update the README.** It currently says no sanitizer run has been done.
+  Record which sanitizers passed, on which compilers, and the commit the
+  run tested (shown on the run's page). Docs follow
+  results, so this is only done once a run has actually passed.
+- **Optional status badge.** Add this line under the title in `README.md`
+  to show the latest result of `main`:
+
+  ```markdown
+  ![CI](https://github.com/<your-user>/thread-pool/actions/workflows/ci.yml/badge.svg)
+  ```
