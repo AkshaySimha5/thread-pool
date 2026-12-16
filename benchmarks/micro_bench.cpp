@@ -29,28 +29,58 @@ void ThreadArgs(benchmark::internal::Benchmark* b) {
     b->Arg(hw);
 }
 
-// Throughput, completion tracked with a shared counter (no per-task future
-// collected). Note submit() still builds a packaged_task and returns a future
-// that we discard - that cost is inherent to the current API (a future-less
-// post() would be a worthwhile later addition, and this benchmark will show
-// how much it would save).
-template <typename Pool>
-void BM_Throughput_Counter(benchmark::State& state) {
+// Throughput, completion tracked with a shared counter instead of futures.
+//   kPost = false (BM_Throughput_Counter): submit() and discard the future, so
+//           the packaged_task and its shared state are still built.
+//   kPost = true  (BM_Throughput_Post):    post(), no future at all.
+// Everything else is identical, so the gap between the two is the cost of
+// the future. Reports submit_share (and notify_share where available), as
+// BM_Throughput_Futures does.
+template <typename Pool, bool kPost>
+void throughput_counter(benchmark::State& state) {
+    using clock = std::chrono::steady_clock;
     // Declared BEFORE the pool, so it outlives the workers: the last task may
     // still be inside notify_one() after the benchmark thread has seen 0.
     std::atomic<int> remaining{0};
     Pool pool(static_cast<std::size_t>(state.range(0)));
+    const auto task = [&remaining] {
+        if (remaining.fetch_sub(1, std::memory_order_acq_rel) == 1) remaining.notify_one();
+    };
+    clock::duration submit_time{}, total_time{};
     for (auto _ : state) {
         remaining.store(kBatch, std::memory_order_relaxed);
+        const auto t0 = clock::now();
         for (int i = 0; i < kBatch; ++i) {
-            pool.submit([&remaining] {
-                if (remaining.fetch_sub(1, std::memory_order_acq_rel) == 1) remaining.notify_one();
-            });
+            if constexpr (kPost) {
+                pool.post(task);
+            } else {
+                pool.submit(task);
+            }
         }
+        const auto t1 = clock::now();
         for (int v; (v = remaining.load(std::memory_order_acquire)) != 0;) remaining.wait(v);
+        const auto t2 = clock::now();
+        submit_time += t1 - t0;
+        total_time += t2 - t0;
     }
     state.SetItemsProcessed(state.iterations() * kBatch);
+    if (total_time.count() > 0) {
+        state.counters["submit_share"] =
+            static_cast<double>(submit_time.count()) / static_cast<double>(total_time.count());
+    }
+    if constexpr (requires { pool.notify_count(); }) {
+        if (pool.submit_count() > 0) {
+            state.counters["notify_share"] =
+                static_cast<double>(pool.notify_count()) / static_cast<double>(pool.submit_count());
+        }
+    }
 }
+
+template <typename Pool>
+void BM_Throughput_Counter(benchmark::State& state) { throughput_counter<Pool, false>(state); }
+
+template <typename Pool>
+void BM_Throughput_Post(benchmark::State& state) { throughput_counter<Pool, true>(state); }
 
 // Throughput, collecting and waiting on every future (what a typical user does).
 //
@@ -120,6 +150,11 @@ BENCHMARK_TEMPLATE(BM_Throughput_Counter, CvPool)->Apply(ThreadArgs)->UseRealTim
 BENCHMARK_TEMPLATE(BM_Throughput_Counter, StopCbPool)->Apply(ThreadArgs)->UseRealTime();
 BENCHMARK_TEMPLATE(BM_Throughput_Counter, SkipNotifyPool)->Apply(ThreadArgs)->UseRealTime();
 BENCHMARK_TEMPLATE(BM_Throughput_Counter, SpinPool)->Apply(ThreadArgs)->UseRealTime();
+BENCHMARK_TEMPLATE(BM_Throughput_Post, ThreadPool)->Apply(ThreadArgs)->UseRealTime();
+BENCHMARK_TEMPLATE(BM_Throughput_Post, CvPool)->Apply(ThreadArgs)->UseRealTime();
+BENCHMARK_TEMPLATE(BM_Throughput_Post, StopCbPool)->Apply(ThreadArgs)->UseRealTime();
+BENCHMARK_TEMPLATE(BM_Throughput_Post, SkipNotifyPool)->Apply(ThreadArgs)->UseRealTime();
+BENCHMARK_TEMPLATE(BM_Throughput_Post, SpinPool)->Apply(ThreadArgs)->UseRealTime();
 BENCHMARK_TEMPLATE(BM_Throughput_Futures, ThreadPool)->Apply(ThreadArgs)->UseRealTime();
 BENCHMARK_TEMPLATE(BM_Throughput_Futures, CvPool)->Apply(ThreadArgs)->UseRealTime();
 BENCHMARK_TEMPLATE(BM_Throughput_Futures, StopCbPool)->Apply(ThreadArgs)->UseRealTime();

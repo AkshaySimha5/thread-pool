@@ -63,7 +63,8 @@ Tests are built by default (`-DTHREAD_POOL_BUILD_TESTS=OFF` to skip).
 
 | ctest name | What it checks | Built when |
 |---|---|---|
-| `thread_pool_test` | `ThreadPool`: results, exceptions, move-only arguments, concurrent submitters, drain on shutdown, submit after shutdown, plus the same stress loops as `baseline_pool_test` (repeated construct/destroy, 5000 round trips, bursts with pauses; ctest enforces a 120 s timeout) | always (unless tests are off) |
+| `thread_pool_test` | `ThreadPool`: results, exceptions, move-only arguments, `post` (all tasks run, arguments and move-only callables, FIFO order with one worker, rejected after shutdown), concurrent submitters, drain on shutdown, submit after shutdown, plus the same stress loops as `baseline_pool_test` (repeated construct/destroy, 5000 round trips, bursts with pauses; ctest enforces a 120 s timeout) | always (unless tests are off) |
+| `post_terminate_test` | `ThreadPool::post`: an exception escaping a posted task calls `std::terminate`. Runs in its own process; the test's terminate handler exits with 0, so reaching the end of `main` (after 10 s) is the failure | always (unless tests are off) |
 | `baseline_pool_test` | `CvPool`, `StopCbPool`, `SkipNotifyPool` and `SpinPool`, the benchmark comparison pools: results, drain on destruction, repeated immediate construct/destroy, 5000 submit-and-wait round trips, and bursts with pauses (a lost wakeup or a skipped needed notify hangs; ctest enforces a 120 s timeout) | only with `-DTHREAD_POOL_BUILD_BENCHMARKS=ON` |
 
 ```powershell
@@ -183,7 +184,8 @@ work.
 
 | Benchmark | Measures |
 |---|---|
-| `BM_Throughput_Counter` | Tasks/sec, completion tracked with an atomic counter |
+| `BM_Throughput_Counter` | Tasks/sec, completion tracked with an atomic counter; uses `submit` and discards each future. Also reports `submit_share` (and `notify_share`), as below |
+| `BM_Throughput_Post` | The same as `BM_Throughput_Counter`, but with `post` (no future at all). The two share one function, so the gap between them is the cost of the future |
 | `BM_Throughput_Futures` | Tasks/sec, every future collected and waited on. Also reports `submit_share` (fraction of the time spent in the submit loop; near 1 means the submitting thread is the bottleneck) and, for `SkipNotifyPool` / `SpinPool`, `notify_share` (fraction of submits that called `notify_one()`) |
 | `BM_RoundTrip_Idle` | Submit one task to an idle (sleeping) pool and wait: wake-up latency |
 | `BM_ThreadPerTask` | Cost of creating and joining one OS thread; the reason pools exist |
@@ -286,7 +288,15 @@ PowerShell does not):
 ```
 
 This writes `throughput.svg`, `submit_share.svg` and `notify_share.svg`
-(the charts in the README). `--prefix` puts a name in front of each file,
+(the Stage 3 charts in the README). For another benchmark, pass
+`--bench`, for example `--bench BM_Throughput_Post --prefix post`. For a
+ratio of two benchmarks' throughput (one chart, hollow where either row
+has cv ≥ 5%), pass `--ratio NUM DEN`; the Stage 4 chart came from:
+
+```powershell
+.\.venv\Scripts\python tools\plot_bench.py --ratio BM_Throughput_Post BM_Throughput_Counter --prefix post --out docs\figures "docs\results\stage4_*.txt"
+```
+ `--prefix` puts a name in front of each file,
 for example to keep a later stage's charts beside these. The Stage 1 and
 Stage 2 logs predate the counters and hold several runs per file, so they
 are not charted. Add `--format png` for PNGs instead of SVGs.

@@ -160,6 +160,49 @@ void bursts_with_pauses() {
     }
 }
 
+// post(): the same queue and workers as submit(), but no future. Completion
+// is observed through shutdown()/the destructor, which drain.
+
+void post_runs_all_tasks() {
+    std::atomic<int> n{0};
+    {
+        ThreadPool pool(4);
+        for (int i = 0; i < 10000; ++i) pool.post([&n] { ++n; });
+    }  // destructor drains
+    CHECK(n == 10000);
+}
+
+void post_with_args_and_move_only() {
+    std::atomic<int> sum{0};
+    ThreadPool pool(2);
+    pool.post([&sum](int a, int b) { sum += a + b; }, 2, 3);                      // arguments
+    pool.post([&sum](std::unique_ptr<int> p) { sum += *p; }, std::make_unique<int>(7));  // move-only argument
+    auto cap = std::make_unique<int>(9);
+    pool.post([&sum, c = std::move(cap)] { sum += *c; });                         // move-only callable
+    pool.post([] { return 42; });                                                 // result discarded
+    pool.shutdown();
+    CHECK(sum == 2 + 3 + 7 + 9);
+}
+
+void post_one_worker_runs_in_order() {
+    // One worker, one FIFO queue: tasks run in submission order.
+    std::vector<int> order;
+    {
+        ThreadPool pool(1);
+        for (int i = 0; i < 1000; ++i) pool.post([&order, i] { order.push_back(i); });
+    }
+    CHECK(order.size() == 1000);
+    for (int i = 0; i < 1000; ++i) CHECK(order[static_cast<std::size_t>(i)] == i);
+}
+
+void post_after_shutdown_throws() {
+    ThreadPool pool(2);
+    pool.shutdown();
+    bool threw = false;
+    try { pool.post([] {}); } catch (const std::runtime_error&) { threw = true; }
+    CHECK(threw);
+}
+
 void zero_threads_rejected() {
     bool threw = false;
     try { ThreadPool pool(0); } catch (const std::invalid_argument&) { threw = true; }
@@ -181,5 +224,9 @@ int main() {
     construct_destroy_loop();
     round_trip_loop();
     bursts_with_pauses();
+    post_runs_all_tasks();
+    post_with_args_and_move_only();
+    post_one_worker_runs_in_order();
+    post_after_shutdown_throws();
     std::cout << "all tests passed\n";
 }

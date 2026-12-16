@@ -14,6 +14,9 @@ and then to benchmark it honestly against established libraries.
 - Fixed-size pool of `std::jthread` workers
 - `submit(f, args...)` returns a `std::future<R>`; arguments are
   decay-copied, so tasks never hold dangling references
+- `post(f, args...)`: the same without a future (no `packaged_task`), for
+  fire-and-forget work; like `std::thread`, an exception escaping a posted
+  task calls `std::terminate`
 - Exceptions thrown by a task are captured and rethrown from
   `future::get()`; a throwing task never kills a worker
 - Move-only, type-erased `Task` wrapper (needed because `packaged_task`
@@ -26,6 +29,7 @@ and then to benchmark it honestly against established libraries.
 ## Usage
 
 ```cpp
+#include <atomic>
 #include <iostream>
 #include <stdexcept>
 #include "thread_pool/thread_pool.hpp"
@@ -35,6 +39,9 @@ int main() {
 
     auto sum = pool.submit([](int a, int b) { return a + b; }, 20, 22);
     std::cout << sum.get() << '\n';  // 42
+
+    std::atomic<int> hits{0};
+    pool.post([&hits] { ++hits; });  // no future; completion seen at shutdown
 
     auto bad = pool.submit([]() -> int { throw std::runtime_error("boom"); });
     try {
@@ -53,7 +60,9 @@ include/thread_pool/
     detail/task.hpp        move-only type-erased task
 src/thread_pool.cpp
 examples/main.cpp          small demo (target: rooster)
-tests/                     dependency-free test runner (ctest)
+tests/                     dependency-free test runners (ctest); one of them,
+                           post_terminate_test, checks that an exception
+                           escaping post() calls std::terminate
 benchmarks/
     micro_bench.cpp        Google Benchmark suite
     baseline_pool.hpp      comparison pools: CvPool, StopCbPool and the
@@ -133,9 +142,14 @@ the option is ignored. No sanitizer run has been done.
   count outside the lock would be a data race (the test suite does not
   detect it in plain runs; ThreadSanitizer is the intended tool, but it is
   not available with the toolchains used so far).
-- **Cost per task** is at least two heap allocations (the `packaged_task`
-  shared state and the `Task` model) plus one virtual call, by
-  construction; this has not been profiled.
+- **Cost per task** with `submit` is at least two heap allocations (the
+  `packaged_task` shared state and the `Task` model) plus one virtual
+  call, by construction; with `post` it is one allocation (the `Task`
+  model) plus one virtual call. This has not been profiled.
+- **`post` terminates on an escaping exception.** It has no future to carry
+  the exception, so the task is wrapped in a `noexcept` lambda and an
+  exception calls `std::terminate`, as with `std::thread`. Catch inside the
+  task if it can throw.
 
 ## Benchmarks
 
@@ -183,9 +197,16 @@ against Skip isolates spinning. How to run: see
     process at a time, in the order GCC, Clang, MSVC, GCC, Clang, MSVC
     (about 13 minutes in all). Run from a Claude Code session on the same
     machine; the machine was not otherwise controlled.
+  - **Stage 4, the cost of the future**: five pools, two benchmarks that
+    differ only in `submit` (future built and discarded,
+    `BM_Throughput_Counter`) versus `post` (no future,
+    `BM_Throughput_Post`). Fresh builds of the current code; each
+    toolchain twice, strictly one process at a time, in the order GCC,
+    Clang, MSVC, GCC, Clang, MSVC (about 25 minutes in all). Run from a
+    Claude Code session; the machine was not otherwise controlled.
 - Raw output of every stage is in [docs/results/](docs/results/), one set
-  of files per stage (`stage1_*`, `stage2_*`, `stage3_*`); the tables
-  below were copied from those files.
+  of files per stage (`stage1_*` to `stage4_*`); the tables below were
+  copied from those files.
 - **Runs that overlapped with another benchmark run.** The timestamps in
   the raw output show two benchmark processes running at the same time on
   two occasions (a filtered run takes several minutes; for example GCC's
@@ -420,6 +441,52 @@ time in the submit loop, on every toolchain.
 on this linear scale the 1 to 2 worker values (0.2% to 2%) are only
 readable in the table above.
 
+### Results: Stage 4, the cost of the future
+
+`post(f)` enqueues a task without a `packaged_task` or future. The two
+benchmarks run the same code (an atomic counter tracks completion) except
+for `submit` versus `post`, so their ratio is the cost of the future.
+
+**`post` ÷ `submit` throughput**, invocation 1 / invocation 2; ⚠ if either
+of the two rows has cv ≥ 5%:
+
+| Toolchain, workers | TP | CV | SCB | Skip | Spin |
+|---|---|---|---|---|---|
+| GCC, 1 | 1.21 ⚠ / 1.25 ⚠ | 2.07 ⚠ / 1.99 ⚠ | 1.79 / 2.02 | 2.87 / 2.58 ⚠ | 2.66 / 2.70 |
+| Clang, 1 | 1.32 ⚠ / 1.21 ⚠ | 1.93 / 1.94 ⚠ | 1.85 ⚠ / 1.84 | 2.71 ⚠ / 2.22 | 2.63 ⚠ / 2.99 ⚠ |
+| MSVC, 1 | 1.36 / 1.92 ⚠ | 2.69 ⚠ / 2.60 ⚠ | 2.67 / 2.46 | 2.72 / 2.51 | 2.29 / 2.71 ⚠ |
+| GCC, 24 | 1.02 / 1.01 | 0.99 / 0.96 | 1.00 / 1.01 | 1.00 / 0.92 | 0.99 / 0.98 |
+| Clang, 24 | 1.00 / 1.06 ⚠ | 0.96 / 0.99 | 0.96 / 1.05 ⚠ | 1.01 / 0.92 ⚠ | 0.77 / 1.23 ⚠ |
+| MSVC, 24 | 0.99 / 0.92 | 1.42 / 1.08 | 1.35 / 1.10 | 1.11 ⚠ / 1.04 | 1.03 / 1.04 |
+
+(Clang Spin at 24 workers: in invocation 1 its `submit` row sat at the
+higher ~135k level and its `post` row at ~104k; in invocation 2 the
+reverse. That is the run-level effect described in the findings, not
+`post`.)
+
+**`submit_share` with `post` at 1 worker**, invocation 1 / invocation 2
+(all cv under 5%):
+
+| Toolchain | TP | CV | SCB | Skip | Spin |
+|---|---|---|---|---|---|
+| GCC | 1.00 / 1.00 | 0.91 / 0.91 | 0.91 / 0.92 | 0.82 / 0.82 | 0.81 / 0.81 |
+| Clang | 1.00 / 1.00 | 0.91 / 0.90 | 0.90 / 0.90 | 0.80 / 0.80 | 0.80 / 0.80 |
+| MSVC | 1.00 / 1.00 | 0.56 / 0.56 | 0.53 / 0.57 | 0.50 / 0.55 | 0.55 / 0.55 |
+
+`ThreadPool`'s `submit_share` with `post` was 0.997 to 1.00 at every
+worker count, on every toolchain, in both invocations (cv at most 0.11%).
+
+![post ÷ submit throughput vs workers](docs/figures/post_ratio.svg)
+
+`post` ÷ `submit` throughput; 1x (the grey line) means no difference.
+The large MSVC values at 2 to 4 workers come from ⚠ `submit` rows.
+
+![submit_share with post vs workers](docs/figures/post_submit_share.svg)
+
+`submit_share` with `post`: `ThreadPool` (blue) stays at 100% at every
+worker count; the other pools drop below it at 1 to 2 workers (1 to 4 on
+MSVC).
+
 ### Results: reproducibility of the key comparisons
 
 Futures, tasks per second, every stage side by side. Stage 1 rows had
@@ -488,7 +555,36 @@ cv under 5%.
   against 0.25 to 0.37 for the other pools, and 0.87 on MSVC against 0.59
   to 0.73. The MSVC values have cv under 1% in both invocations; the
   GCC and Clang `ThreadPool` values are ⚠. Consistent with
-  `condition_variable_any` making `notify` dearer, but not tested.
+  `condition_variable_any` making `notify` dearer, but not tested. Stage 4
+  makes this a reproduced finding; see the `post` findings below.
+- **`post` is about 1.8x to 2.7x faster than `submit` at 1 worker** for
+  the plain condition-variable pools (*reproduced* in Stage 4 on GCC: SCB
+  1.79x and 2.02x, Spin 2.66x and 2.70x; on MSVC: SCB 2.67x and 2.46x,
+  Skip 2.72x and 2.51x). Clang agrees on the rows that were stable in one
+  invocation (1.84x to 2.22x). At one worker, building and completing the
+  future is about half to two thirds of the cost of a task.
+- **At 16 to 24 workers on GCC and Clang, `post` makes no difference**
+  (*reproduced* on GCC: 0.92x to 1.02x for all five pools in both
+  invocations; Clang the same on its stable rows). `submit_share` stays at
+  1.00 with `post` too. So at those worker counts the future is not what
+  limits the submitting thread; the mutex and the wake-up are, which a
+  batched submit can test.
+- **On MSVC at 24 workers, `post` helps the plain condition-variable
+  pools by 1.08x to 1.42x** (CV and SCB, both invocations stable). The
+  direction holds; the size is not reproducible.
+- **With `post`, `ThreadPool` is the slowest pool at 1 worker, and its
+  submitting thread is the bottleneck at every worker count, on every
+  toolchain** (*reproduced*). Its `submit_share` with `post` was 0.997 to
+  1.00 everywhere (cv at most 0.11%), against 0.80 to 0.92 for the other
+  pools at 1 worker on GCC and Clang and 0.50 to 0.57 on MSVC. Throughput
+  with `post` at 1 worker, `ThreadPool` against `StopCbPool`: GCC 3.06M
+  and 3.15M against 5.16M and 5.51M (1.7x), MSVC 5.73M and 6.16M
+  against 17.9M and 16.7M (2.7x to 3.1x), all stable. At 24 workers on
+  MSVC: 318k and 295k against 563k and 462k. `ThreadPool` differs from
+  `StopCbPool` in `condition_variable_any` and in two details that should
+  favour `ThreadPool` or cost little (see Caveats), so the likeliest cause
+  is `condition_variable_any`, now on every toolchain at low worker
+  counts, not only on MSVC. Not profiled.
 - **Spinning before sleeping helps at 24 workers on GCC, by an amount
   that varies between stages** (`SpinPool` against `StopCbPool`, stable
   pairs only): GCC 1.11x to 1.14x in Stage 2 and 1.66x to 1.69x in Stage 3
@@ -590,6 +686,9 @@ cv under 5%.
 - One submitting thread, and it is the bottleneck from 4 workers up (see
   above). The suite cannot yet separate waiting for the mutex from the
   cost of the wake-up call inside `submit`.
+- `BM_Throughput_Counter` reports `submit_share` from Stage 4 on (three
+  clock reads per iteration were added), so its Stage 4 numbers are not
+  from exactly the same code as its Stage 1 numbers.
 - `submit_share` adds three clock reads per 10,000 tasks and `notify_share`
   two counter increments per submit inside the existing critical section
   (`SkipNotifyPool` and `SpinPool` only); both are assumed negligible, not
@@ -597,7 +696,15 @@ cv under 5%.
 - `ThreadPool::submit` is not identical to the comparison pools' `submit`:
   it wraps the callable in one more lambda (for argument binding) and
   checks a `stopping_` flag under the mutex. This is probably negligible
-  but has not been measured.
+  but has not been measured. The same holds for `post`.
+- `ThreadPool` builds the `Task` (one heap allocation) before taking the
+  mutex; the comparison pools build it inside their critical section, so
+  they hold the lock slightly longer per task. This has been so since the
+  comparison pools were written; it was noticed only while adding `post`
+  and has not been measured. It would favour `ThreadPool`, which makes the
+  MSVC finding against `ThreadPool` conservative. The comparison pools'
+  `post` does the same as their `submit`, so within each pool `post` and
+  `submit` differ only in the future.
 - 24 workers plus the submitting thread means 25 application threads
   competing for 24 logical CPUs. The actual degree of oversubscription
   depends on how many workers are runnable versus sleeping.
@@ -627,16 +734,18 @@ cv under 5%.
 
 ### Next experiments
 
-- Make each submit cheaper, since the submitting thread is the
-  bottleneck: a future-less `post()` (no `packaged_task` shared state)
-  and a batched submit (one lock and one wake-up per batch), each measured
-  against the current `submit`.
+- Switch `ThreadPool` to `stop_callback` plus a plain
+  `condition_variable` (the `StopCbPool` design): with `post`,
+  `ThreadPool` is 1.7x to 3.1x slower than `StopCbPool` at 1 worker on
+  GCC and MSVC, and 1.6x to 1.8x at 24 workers on MSVC. Ideally
+  after a ThreadSanitizer run (needs Linux or WSL).
+- Batched submit (one lock and one wake-up per batch), measured against
+  `post`: at 16 to 24 workers removing the future changed nothing on GCC
+  and Clang, which leaves the mutex and the wake-up.
 - Compare `SkipNotifyPool` with `StopCbPool` at 1 and 2 workers, the only
   worker counts where it actually skips notifies.
 - Thread pinning, to test whether the unstable levels and the 2 to 4
   worker noise come from placement across the two L3 domains.
-- Decide whether `ThreadPool` should switch to `stop_callback` plus a plain
-  `condition_variable` (MSVC gain: about 1.2x at 24 workers, more at 1).
 - Task-granularity benchmark (on hold).
 
 ## Roadmap
@@ -657,7 +766,9 @@ cv under 5%.
 - [ ] Batched submit
 - [ ] Thread pinning and placement experiment
 - [ ] Task-granularity benchmark
-- [ ] Future-less `post()` and small-buffer storage in `Task`
+- [x] Future-less `post()`: about 1.8x to 2.7x faster than `submit` at 1
+      worker, no difference at 16 to 24 workers on GCC and Clang
+- [ ] Small-buffer storage in `Task`
 - [ ] Per-worker deques with work stealing (Chase-Lev), benchmarked on
       recursive fork-join workloads
 - [ ] Latency percentiles (p50 / p99 / p999)

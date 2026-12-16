@@ -1,4 +1,4 @@
-"""Plot Google Benchmark results for BM_Throughput_Futures.
+"""Plot Google Benchmark throughput results (BM_Throughput_* benchmarks).
 
 Reads raw results (console text logs saved with --benchmark_report_aggregates_only,
 or JSON written with --benchmark_out=<file> --benchmark_out_format=json) and
@@ -8,6 +8,12 @@ coefficient of variation is >= 5% are drawn hollow (the README's ⚠ rule).
 
 Usage (from the repo root, with the venv active):
     python tools/plot_bench.py --out docs/figures "docs/results/stage3_*.txt"
+    python tools/plot_bench.py --bench BM_Throughput_Post --prefix post ...
+    python tools/plot_bench.py --ratio BM_Throughput_Post BM_Throughput_Counter --prefix post ...
+
+--bench picks the benchmark (default BM_Throughput_Futures) and writes one
+chart per metric. --ratio NUM DEN writes a single chart of NUM's throughput
+divided by DEN's, per pool and invocation (hollow if either row has cv >= 5%).
 
 Patterns are expanded by the script itself, because PowerShell does not expand
 globs for native programs. Toolchain and invocation are taken from the file name
@@ -30,7 +36,7 @@ import matplotlib
 matplotlib.use("Agg")  # files only, no window
 import matplotlib.pyplot as plt  # noqa: E402
 
-BENCH = "BM_Throughput_Futures"
+DEFAULT_BENCH = "BM_Throughput_Futures"
 POOLS = ["ThreadPool", "CvPool", "StopCbPool", "SkipNotifyPool", "SpinPool"]
 SHORT = {"ThreadPool": "TP", "CvPool": "CV", "StopCbPool": "SCB",
          "SkipNotifyPool": "Skip", "SpinPool": "Spin"}
@@ -43,11 +49,14 @@ TOOLCHAIN_LABEL = {"gcc": "GCC 14.2", "clang": "Clang 19.1", "msvc": "MSVC 19.51
 INVOCATION_STYLE = ["-", "--", ":", "-."]
 CV_LIMIT = 0.05
 
+# metric name -> (counter key, y-axis label, scale: "log", "share" or "ratio")
 METRICS = {
-    "throughput": ("items_per_second", "Tasks per second", True),
-    "submit_share": ("submit_share", "Share of time in the submit loop", False),
-    "notify_share": ("notify_share", "Share of submits that notified", False),
+    "throughput": ("items_per_second", "Tasks per second", "log"),
+    "submit_share": ("submit_share", "Share of time in the submit loop", "share"),
+    "notify_share": ("notify_share", "Share of submits that notified", "share"),
 }
+BENCH_SHORT = {"BM_Throughput_Futures": "futures", "BM_Throughput_Counter": "submit",
+               "BM_Throughput_Post": "post"}
 
 TEXT = "#191919"
 TEXT_2 = "#666666"
@@ -60,10 +69,11 @@ class Point:
     cv: dict[str, float] = field(default_factory=dict)
 
 
-# results[toolchain][invocation][pool][workers] -> Point
+# results[toolchain][invocation][pool][workers] -> Point, for one benchmark
 Results = dict[str, dict[int, dict[str, dict[int, Point]]]]
 
-NAME_RE = re.compile(rf"^{BENCH}<(\w+)>/(\d+)/real_time_(mean|cv)$")
+NAME_RE = re.compile(r"^(BM_\w+)<(\w+)>/(\d+)/real_time_(mean|cv)$")
+Row = tuple[str, str, int, str, dict[str, float]]  # bench, pool, workers, mean|cv, counters
 SUFFIX = {"": 1.0, "k": 1e3, "M": 1e6, "G": 1e9, "m": 1e-3, "u": 1e-6, "n": 1e-9}
 
 
@@ -80,7 +90,7 @@ def parse_value(text: str) -> float:
 
 def toolchain_of(path: Path) -> str:
     name = path.name.lower()
-    for tc in TOOLCHAINS:  # clang before gcc: 'clangpp' contains 'gpp'
+    for tc in TOOLCHAINS:  # first of gcc, clang, msvc found in the name
         if tc in name:
             return tc
     raise ValueError(f"{path}: no toolchain (gcc, clang, msvc) in the file name")
@@ -91,7 +101,7 @@ def invocation_of(path: Path) -> int:
     return int(m.group(1)) if m else 1
 
 
-def runs_from_text(path: Path) -> list[list[tuple[str, int, str, dict[str, float]]]]:
+def runs_from_text(path: Path) -> list[list[Row]]:
     """Each 'Running ...' header starts a new run; returns rows per run."""
     runs: list[list] = []
     for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
@@ -109,11 +119,11 @@ def runs_from_text(path: Path) -> list[list[tuple[str, int, str, dict[str, float
             if "=" in token:
                 key, value = token.split("=", 1)
                 counters[key] = parse_value(value)
-        runs[-1].append((m.group(1), int(m.group(2)), m.group(3), counters))
+        runs[-1].append((m.group(1), m.group(2), int(m.group(3)), m.group(4), counters))
     return runs
 
 
-def runs_from_json(path: Path) -> list[list[tuple[str, int, str, dict[str, float]]]]:
+def runs_from_json(path: Path) -> list[list[Row]]:
     data = json.loads(path.read_text(encoding="utf-8"))
     rows = []
     for b in data.get("benchmarks", []):
@@ -122,11 +132,12 @@ def runs_from_json(path: Path) -> list[list[tuple[str, int, str, dict[str, float
             continue
         counters = {k: float(v) for k, v in b.items()
                     if k in ("items_per_second", "submit_share", "notify_share")}
-        rows.append((m.group(1), int(m.group(2)), m.group(3), counters))
+        rows.append((m.group(1), m.group(2), int(m.group(3)), m.group(4), counters))
     return [rows]
 
 
-def load(paths: list[Path]) -> Results:
+def load(paths: list[Path], bench: str) -> Results:
+    """Rows of one benchmark from all files."""
     results: Results = defaultdict(lambda: defaultdict(lambda: defaultdict(dict)))
     for path in paths:
         tc = toolchain_of(path)
@@ -134,10 +145,29 @@ def load(paths: list[Path]) -> Results:
         base = invocation_of(path)
         for i, rows in enumerate(r for r in runs if r):
             inv = base + i
-            for pool, workers, kind, counters in rows:
+            for name, pool, workers, kind, counters in rows:
+                if name != bench:
+                    continue
                 point = results[tc][inv][pool].setdefault(workers, Point())
                 (point.mean if kind == "mean" else point.cv).update(counters)
     return results
+
+
+def ratio_results(num: Results, den: Results) -> Results:
+    """num / den throughput where both have the row; cv is the worse of the two."""
+    out: Results = defaultdict(lambda: defaultdict(lambda: defaultdict(dict)))
+    key = "items_per_second"
+    for tc, invs in num.items():
+        for inv, pools in invs.items():
+            for pool, pts in pools.items():
+                for w, a in pts.items():
+                    b = den.get(tc, {}).get(inv, {}).get(pool, {}).get(w)
+                    if b is None or key not in a.mean or not b.mean.get(key):
+                        continue
+                    out[tc][inv][pool][w] = Point(
+                        mean={"ratio": a.mean[key] / b.mean[key]},
+                        cv={"ratio": max(a.cv.get(key, 0.0), b.cv.get(key, 0.0))})
+    return out
 
 
 def si_label(value: float, _pos=None) -> str:
@@ -148,10 +178,10 @@ def si_label(value: float, _pos=None) -> str:
     return f"{value:g}"
 
 
-def style_axes(ax, log_y: bool, workers: list[int]) -> None:
+def style_axes(ax, scale: str, workers: list[int]) -> None:
     ax.set_xscale("log", base=2)
     ax.set_xticks(workers, [str(w) for w in workers])
-    if log_y:
+    if scale == "log":
         ax.set_yscale("log")
         ax.yaxis.set_major_locator(matplotlib.ticker.LogLocator(base=10, subs=(1.0, 2.0, 5.0)))
         ax.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(si_label))
@@ -165,8 +195,8 @@ def style_axes(ax, log_y: bool, workers: list[int]) -> None:
     ax.set_axisbelow(True)
 
 
-def plot_metric(results: Results, metric: str, out: Path) -> bool:
-    key, ylabel, log_y = METRICS[metric]
+def plot_metric(results: Results, spec: tuple[str, str, str], out: Path) -> bool:
+    key, ylabel, scale = spec
     toolchains = [tc for tc in TOOLCHAINS if tc in results]
     pools = [p for p in POOLS
              if any(key in pt.mean
@@ -201,11 +231,19 @@ def plot_metric(results: Results, metric: str, out: Path) -> bool:
         ax.set_title(TOOLCHAIN_LABEL[tc], color=TEXT, fontsize=11, loc="left")
         ax.set_xlabel("Workers", color=TEXT_2, fontsize=9)
     for ax in axes[0]:
-        style_axes(ax, log_y, sorted(all_workers))
-    if not log_y:
+        style_axes(ax, scale, sorted(all_workers))
+        if scale == "ratio":  # 1.0 = no difference
+            ax.axhline(1.0, color=TEXT_2, linewidth=1, zorder=1)
+    if scale == "share":
         axes[0][0].set_ylim(0, 1.05)
         axes[0][0].yaxis.set_major_formatter(
             matplotlib.ticker.PercentFormatter(xmax=1.0, decimals=0))
+    elif scale == "ratio":
+        values = [pt.mean[key] for tc in toolchains for inv in results[tc].values()
+                  for pts in inv.values() for pt in pts.values() if key in pt.mean]
+        axes[0][0].set_ylim(min(0.8, min(values) * 0.95), max(values) * 1.05)
+        axes[0][0].yaxis.set_major_formatter(
+            matplotlib.ticker.FuncFormatter(lambda v, _p: f"{v:g}x"))
     axes[0][0].set_ylabel(ylabel, color=TEXT_2, fontsize=9)
 
     handles = [plt.Line2D([], [], color=COLOR[p], linewidth=2, label=SHORT[p]) for p in pools]
@@ -233,19 +271,33 @@ def main() -> None:
     ap.add_argument("--out", type=Path, default=Path("docs/figures"))
     ap.add_argument("--prefix", default="", help="file name prefix, e.g. stage4")
     ap.add_argument("--format", choices=("svg", "png"), default="svg")
+    ap.add_argument("--bench", default=DEFAULT_BENCH, help="benchmark to plot")
+    ap.add_argument("--ratio", nargs=2, metavar=("NUM", "DEN"),
+                    help="plot NUM throughput / DEN throughput instead")
     args = ap.parse_args()
 
     paths = sorted({Path(p) for pattern in args.inputs for p in glob.glob(pattern)})
     if not paths:
         raise SystemExit("no input files matched")
-    results = load(paths)
     args.out.mkdir(parents=True, exist_ok=True)
     plt.rcParams["svg.hashsalt"] = "thread-pool"  # stable ids: re-running gives the same file
-    for metric in METRICS:
+
+    def target(metric: str) -> Path:
         name = f"{args.prefix}_{metric}" if args.prefix else metric
-        name += f".{args.format}"
-        if plot_metric(results, metric, args.out / name):
-            print(f"wrote {args.out / name}")
+        return args.out / f"{name}.{args.format}"
+
+    if args.ratio:
+        num, den = args.ratio
+        results = ratio_results(load(paths, num), load(paths, den))
+        label = (f"{BENCH_SHORT.get(num, num)} ÷ {BENCH_SHORT.get(den, den)} "
+                 "throughput")
+        jobs = [(results, ("ratio", label, "ratio"), target("ratio"))]
+    else:
+        results = load(paths, args.bench)
+        jobs = [(results, METRICS[m], target(m)) for m in METRICS]
+    for res, spec, out in jobs:
+        if plot_metric(res, spec, out):
+            print(f"wrote {out}")
 
 
 if __name__ == "__main__":

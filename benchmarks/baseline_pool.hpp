@@ -14,7 +14,10 @@
 //   all three similar                                 -> neither matters here
 //
 // These pools are benchmark baselines, not production code: they do not
-// reject submit() after shutdown, which the benchmarks never do.
+// reject submit() or post() after shutdown, which the benchmarks never do.
+// Note: their submit()/post() build the Task INSIDE the critical section,
+// while ThreadPool builds it before taking the lock (kept as it was, so
+// results stay comparable with earlier stages; see the README caveats).
 #include <atomic>
 #include <condition_variable>
 #include <cstddef>
@@ -70,6 +73,17 @@ public:
         return fut;
     }
 
+    // No future. Built exactly like submit() (Task constructed under the
+    // lock), so post vs submit differs only in the packaged_task.
+    template <typename F>
+    void post(F&& f) {
+        {
+            std::lock_guard<std::mutex> lock(m_);
+            q_.push(Task([fn = std::forward<F>(f)]() mutable noexcept { fn(); }));
+        }
+        cv_.notify_one();
+    }
+
 private:
     void loop() {
         while (true) {
@@ -119,6 +133,16 @@ public:
         }
         cv_.notify_one();
         return fut;
+    }
+
+    // No future; built like submit(), see CvPool::post.
+    template <typename F>
+    void post(F&& f) {
+        {
+            std::lock_guard<std::mutex> lock(m_);
+            q_.push(Task([fn = std::forward<F>(f)]() mutable noexcept { fn(); }));
+        }
+        cv_.notify_one();
     }
 
 private:
@@ -190,26 +214,40 @@ public:
         using R = std::invoke_result_t<std::decay_t<F>>;
         std::packaged_task<R()> pt(std::forward<F>(f));
         auto fut = pt.get_future();
+        push([&] { return Task(std::move(pt)); });
+        return fut;
+    }
+
+    // No future; built like submit(), see CvPool::post.
+    template <typename F>
+    void post(F&& f) {
+        push([&] { return Task([fn = std::forward<F>(f)]() mutable noexcept { fn(); }); });
+    }
+
+    // Diagnostics for the benchmark: how many submits (submit() and post()
+    // calls) called notify_one(). Both counters are written only by push(),
+    // i.e. by the submitting thread, so reading them from that (single)
+    // thread is race-free; workers never touch them.
+    std::size_t submit_count() const noexcept { return submits_; }
+    std::size_t notify_count() const noexcept { return notifies_; }
+
+private:
+    // Shared by submit() and post(). make() builds the Task inside the
+    // critical section, as the other baselines do.
+    template <typename MakeTask>
+    void push(MakeTask&& make) {
         bool wake;
         {
             std::lock_guard<std::mutex> lock(m_);
-            q_.push(Task(std::move(pt)));
+            q_.push(make());
             qsize_.store(q_.size(), std::memory_order_relaxed);
             wake = !kSkipNotify || sleepers_ > 0;
             ++submits_;
             if (wake) ++notifies_;
         }
         if (wake) cv_.notify_one();
-        return fut;
     }
 
-    // Diagnostics for the benchmark: how many submits called notify_one().
-    // Both counters are written only by submit(), so reading them from the
-    // (single) submitting thread is race-free; workers never touch them.
-    std::size_t submit_count() const noexcept { return submits_; }
-    std::size_t notify_count() const noexcept { return notifies_; }
-
-private:
     void loop(std::stop_token st) {
         std::stop_callback wake(st, [this] {
             { std::lock_guard<std::mutex> lock(m_); }
@@ -244,8 +282,8 @@ private:
     std::mutex m_;
     std::condition_variable cv_;
     std::size_t sleepers_ = 0;               // guarded by m_
-    std::size_t submits_ = 0;                // written under m_ by submit()
-    std::size_t notifies_ = 0;               // written under m_ by submit()
+    std::size_t submits_ = 0;                // written under m_ by push()
+    std::size_t notifies_ = 0;               // written under m_ by push()
     std::atomic<std::size_t> qsize_{0};      // mirror of q_.size() for spinning
     // Last member: jthreads are destroyed (stop + join) before the state they use.
     std::vector<std::jthread> workers_;

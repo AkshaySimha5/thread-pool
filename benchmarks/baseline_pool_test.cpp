@@ -69,6 +69,14 @@ void check_pool(const char* name) {
         }
     }
 
+    // post(): no future; destruction drains.
+    std::atomic<int> posted{0};
+    {
+        Pool p(4);
+        for (int i = 0; i < 10000; ++i) p.post([&posted] { ++posted; });
+    }
+    CHECK(posted == 10000);
+
     std::cout << name << ": ok\n";
 }
 

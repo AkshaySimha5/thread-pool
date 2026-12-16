@@ -21,13 +21,14 @@ namespace thread_pool {
  *
  * Guarantees:
  * - Starts N worker threads on construction (N > 0, else invalid_argument).
- * - submit() is thread-safe and returns a std::future for the result.
+ * - submit() is thread-safe and returns a std::future for the result;
+ *   post() is the same without a future (an escaping exception terminates).
  * - Exceptions thrown by a task are captured and rethrown from future::get();
  *   they never escape into (and kill) a worker thread.
  * - Shutdown DRAINS: shutdown() (and the destructor, which calls it) lets
  *   workers finish every task already accepted, then joins them. Accepted
  *   tasks are never discarded.
- * - submit() after shutdown has begun throws std::runtime_error.
+ * - submit() or post() after shutdown has begun throws std::runtime_error.
  * - Workers are std::jthread; they sleep on a stop_token-aware condition
  *   variable, so a stop request wakes them without a hand-rolled flag.
  * 
@@ -79,6 +80,29 @@ public:
         std::future<R> result = pt.get_future();
         enqueue(detail::Task(std::move(pt)));  // packaged_task is move-only: fine for Task
         return result;
+    }
+
+    /**
+     * @brief Submit a callable (plus arguments) without a future.
+     *
+     * Cheaper than submit(): no packaged_task and no shared state, so one
+     * heap allocation per task (the Task model) instead of at least two.
+     * Arguments are decay-copied/moved exactly as in submit(). A return
+     * value, if any, is discarded.
+     *
+     * Errors: like std::thread, an exception escaping the callable calls
+     * std::terminate (the wrapper below is noexcept), so catch inside the
+     * task if it can throw. Throws std::runtime_error, like submit(), if
+     * shutdown has begun.
+     */
+    template <typename F, typename... Args>
+        requires std::invocable<std::decay_t<F>, std::decay_t<Args>...>
+    void post(F&& f, Args&&... args) {
+        enqueue(detail::Task(
+            [fn = std::forward<F>(f),
+             ... captured = std::forward<Args>(args)]() mutable noexcept {
+                std::invoke(std::move(fn), std::move(captured)...);
+            }));
     }
 
 private:
