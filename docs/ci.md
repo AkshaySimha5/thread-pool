@@ -15,7 +15,7 @@ the author's Windows toolchains), and on Windows with MSVC and MinGW.
 | `Linux gcc undefined`, `Linux clang undefined` | Ubuntu 24.04 | Same with UndefinedBehaviorSanitizer (set to fail on the first finding) |
 | `Linux gcc Release`, `Linux clang Release` | Ubuntu 24.04 | Full Release build (library, example, tests, benchmarks), `ctest`, and a short benchmark smoke run |
 | `Windows MSVC Release` | Windows Server 2022 | Release build with the runner's Visual Studio, `ctest`, smoke run |
-| `Windows MinGW gcc Release`, `Windows MinGW clang Release` | Windows Server 2022, MSYS2 MINGW64 | GCC and Clang with libstdc++, as on the author's machine |
+| `Windows MinGW gcc Release`, `Windows MinGW clang Release` | Windows Server 2022, MSYS2 UCRT64 | GCC and Clang with libstdc++ and the UCRT runtime, as on the author's machine |
 
 Things to know:
 
@@ -122,6 +122,15 @@ can see before merging whether the change broke anything.
 | `FAIL tests/...cpp:NN  <condition>` | A `CHECK` in a test failed at that line |
 | A compiler error in "Build" | The code does not compile with that compiler version. The runners' compilers are newer or older than the author's |
 | An error in "Configure" or in `setup-msys2` | A problem with the build setup or the runner, not the code. Try a re-run |
+| A build error in a file under `_deps/benchmark-src` | Google Benchmark's own code, which builds itself with strict flags, fails on a newer compiler. Not this project's code; usually fixed in `benchmarks/CMakeLists.txt` (as was done for Clang's `-Wc2y-extensions`) |
+
+Warnings on the run's summary page (yellow) do not fail a run:
+
+- **"Node.js 20 is deprecated"** names an action that needs a newer
+  version; update the `uses:` line.
+- **"Failed to save: Unable to reserve cache ..."** from `setup-msys2`: the
+  two MinGW jobs both tried to save the same package cache, and one lost.
+  Harmless; the next run uses the saved cache.
 
 `tsan.supp` is applied automatically by `ctest`. It hides one known false
 positive inside libstdc++'s exception handling. A report that mentions

@@ -15,6 +15,21 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(benchmark)
 
+# Google Benchmark also compiles itself with -pedantic-errors (independent of
+# the -Werror option above). Newer Clang reports the __COUNTER__ check in
+# benchmark.h as a C2y extension, which -pedantic-errors turns into an error.
+# Silence that one warning for the library's own targets only, and only on
+# compilers that know it (GCC and MSVC do not).
+include(CheckCXXCompilerFlag)
+check_cxx_compiler_flag(-Wc2y-extensions THREAD_POOL_HAVE_WC2Y_EXTENSIONS)
+if (THREAD_POOL_HAVE_WC2Y_EXTENSIONS)
+  foreach(t IN ITEMS benchmark benchmark_main)
+    if (TARGET ${t})
+      target_compile_options(${t} PRIVATE -Wno-c2y-extensions)
+    endif()
+  endforeach()
+endif()
+
 add_executable(micro_bench micro_bench.cpp)
 target_link_libraries(micro_bench PRIVATE thread_pool benchmark::benchmark)
 

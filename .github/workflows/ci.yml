@@ -6,8 +6,8 @@
 #                     the author's Windows toolchains, so this is where they run.
 #   linux-release     GCC and Clang, Release, plus a short benchmark smoke run.
 #   windows-msvc      MSVC, Release (the toolchain behind the published results).
-#   windows-mingw     MSYS2 MINGW64: GCC and Clang with libstdc++, like the
-#                     author's MinGW-w64 setup.
+#   windows-mingw     MSYS2 UCRT64: GCC and Clang with libstdc++ on the UCRT
+#                     runtime, like the author's MinGW-w64 (UCRT) setup.
 #
 # Benchmarks are enabled in every job so that baseline_pool_test (the
 # comparison pools' test) is built too; Google Benchmark is downloaded by
@@ -44,7 +44,7 @@ jobs:
       UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
       ASAN_OPTIONS: detect_leaks=1
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Ninja
         run: sudo apt-get update && sudo apt-get install -y ninja-build
@@ -80,7 +80,7 @@ jobs:
       matrix:
         compiler: [gcc, clang]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Ninja
         run: sudo apt-get update && sudo apt-get install -y ninja-build
@@ -107,7 +107,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Configure
         run: cmake -S . -B build -DTHREAD_POOL_BUILD_BENCHMARKS=ON
@@ -133,18 +133,19 @@ jobs:
       run:
         shell: msys2 {0}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      # MINGW64: GCC and Clang both use libstdc++, as on the author's machine.
+      # UCRT64: GCC and Clang both use libstdc++ and the UCRT runtime, as on
+      # the author's machine (CLANG64 would use libc++ instead).
       - uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           update: true
           install: >-
-            mingw-w64-x86_64-gcc
-            mingw-w64-x86_64-clang
-            mingw-w64-x86_64-cmake
-            mingw-w64-x86_64-ninja
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-clang
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
             git
 
       - name: Toolchain versions
