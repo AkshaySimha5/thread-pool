@@ -208,6 +208,7 @@ futures, and differ only in thread and wake-up machinery:
 | `bench::SpinPool` | as `StopCbPool` | as `SkipNotifyPool`, plus a worker polls an atomic copy of the queue size for up to 1000 pause instructions before sleeping |
 | `bench::AnyCbPool` | as `StopCbPool` | as `StopCbPool`, but with `condition_variable_any` (only `BM_Throughput_Post`) |
 | `bench::AnyTokenPool` | as `StopCbPool` | `condition_variable_any::wait(lock, stop_token, pred)` and no `stop_callback` of its own, as `ThreadPool` (only `BM_Throughput_Post`) |
+| `bench::AnyTokenGuardPool` | as `StopCbPool` | as `AnyTokenPool`, but the stop-token `wait` is called only when the queue is empty (only `BM_Throughput_Post`) |
 
 How to read a comparison:
 

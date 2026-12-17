@@ -9,6 +9,8 @@
 //   SkipNotifyPool / SpinPool: wake-up experiments on top of StopCbPool (below)
 //   AnyCbPool / AnyTokenPool: steps from StopCbPool towards ThreadPool's
 //                wake-up mechanism, one change at a time (below)
+//   AnyTokenGuardPool: AnyTokenPool, but the stop-token wait is called only
+//                when the queue is empty (below)
 //
 // Reading the results:
 //   StopCbPool ~ CvPool, both differ from ThreadPool  -> condition_variable_any is the cost
@@ -303,10 +305,20 @@ private:
 //   ThreadPool    AnyTokenPool plus its remaining differences (stopping_
 //                 check, Task built outside the lock, wrapper lambda in post)
 //
+// And one candidate fix (Stage 6):
+//
+//   AnyTokenGuardPool  AnyTokenPool, but a worker calls the stop-token wait
+//                 only when the queue is empty, so its stop_callback cost is
+//                 paid per sleep, not per task. Stop handling is unchanged:
+//                 with tasks queued the worker keeps draining; with none, the
+//                 library's wait wakes it on stop and returns false.
+//
 // Each step is a separate pool so StopCbPool's code, and therefore its
 // earlier results, stay unchanged.
-template <bool kTokenWait>
+template <bool kTokenWait, bool kGuardWait = false>
 class AnyCvPool {
+    static_assert(kTokenWait || !kGuardWait, "the guard applies to the stop-token wait");
+
 public:
     explicit AnyCvPool(std::size_t n) {
         workers_.reserve(n);
@@ -354,7 +366,12 @@ private:
                 Task t;
                 {
                     std::unique_lock<std::mutex> lock(m_);
-                    if (!cv_.wait(lock, st, [&] { return !q_.empty(); })) return;
+                    if constexpr (kGuardWait) {
+                        if (q_.empty() && !cv_.wait(lock, st, [&] { return !q_.empty(); }))
+                            return;
+                    } else {
+                        if (!cv_.wait(lock, st, [&] { return !q_.empty(); })) return;
+                    }
                     t = std::move(q_.front());
                     q_.pop();
                 }
@@ -389,6 +406,7 @@ private:
 
 using AnyCbPool = AnyCvPool<false>;           // StopCbPool with condition_variable_any
 using AnyTokenPool = AnyCvPool<true>;         // ... + stop_token wait, ThreadPool's mechanism
+using AnyTokenGuardPool = AnyCvPool<true, true>;  // ... but that wait only when the queue is empty
 
 using SkipNotifyPool = WakePool<true, 0>;     // StopCbPool + notify only if a worker sleeps
 using SpinPool = WakePool<true, 1000>;        // ... + spin up to 1000 pauses before sleeping

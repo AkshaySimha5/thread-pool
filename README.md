@@ -201,8 +201,9 @@ wake-up machinery:
 | `StopCbPool` (SCB) | `std::jthread` | `condition_variable` + `stop_callback` |
 | `SkipNotifyPool` (Skip) | as SCB | as SCB, but `submit` notifies only if a worker is registered as sleeping |
 | `SpinPool` (Spin) | as SCB | as Skip, plus a worker polls the queue size for up to 1000 pause instructions before sleeping |
-| `AnyCbPool` (AnyCb, Stage 5 only) | as SCB | as SCB, but with `condition_variable_any` |
-| `AnyTokenPool` (AnyTok, Stage 5 only) | as SCB | `condition_variable_any::wait(lock, stop_token, pred)`, no `stop_callback` of its own: `ThreadPool`'s mechanism |
+| `AnyCbPool` (AnyCb, Stages 5 and 6) | as SCB | as SCB, but with `condition_variable_any` |
+| `AnyTokenPool` (AnyTok, Stages 5 and 6) | as SCB | `condition_variable_any::wait(lock, stop_token, pred)`, no `stop_callback` of its own: `ThreadPool`'s mechanism |
+| `AnyTokenGuardPool` (Guard, Stage 6 only) | as SCB | as AnyTok, but the stop-token `wait` is called only when the queue is empty |
 
 Reading guide: if SCB matches CV and both differ from TP, the cost is
 `condition_variable_any`. Skip against SCB isolates the notify call; Spin
@@ -248,8 +249,13 @@ against Skip isolates spinning. How to run: see
     one process at a time, GCC, Clang, MSVC, GCC, Clang, MSVC (about 11
     minutes in all), from a Claude Code session on an otherwise
     uncontrolled machine.
+  - **Stage 6, a guarded stop-token wait**: `post` throughput for
+    `StopCbPool`, `AnyCbPool`, `AnyTokenPool`, `AnyTokenGuardPool` and
+    `ThreadPool`. Same procedure (fresh builds, each toolchain twice, one
+    process at a time, GCC, Clang, MSVC, GCC, Clang, MSVC, about 11
+    minutes in all).
 - Raw output of every stage is in [docs/results/](docs/results/), one set
-  of files per stage (`stage1_*` to `stage5_*`); the tables below were
+  of files per stage (`stage1_*` to `stage6_*`); the tables below were
   copied from those files.
 - **Runs that overlapped with another benchmark run.** The timestamps in
   the raw output show two benchmark processes running at the same time on
@@ -585,6 +591,38 @@ effect described in the findings.)
 | Clang | 0.95 / 0.91 | 0.94 / 0.95 | 1.00 / 1.00 | 1.00 / 1.00 |
 | MSVC | 0.57 / 0.57 | 0.70 / 0.70 | 0.98 / 0.98 | 1.00 / 1.00 |
 
+### Results: Stage 6, a guarded stop-token wait
+
+Stage 5 left two candidate fixes. The small one keeps the stop-token
+`wait` but calls it only when the queue is empty, so a busy worker takes
+the next task without registering a `stop_callback`
+(`AnyTokenGuardPool`). Stop handling is unchanged: with tasks queued the
+worker keeps draining; with none, the library's `wait` wakes it on stop.
+The full one is the `StopCbPool` design, which also drops
+`condition_variable_any`.
+
+**`post` throughput relative to `StopCbPool`**, invocation 1 /
+invocation 2; ⚠ if either row has cv ≥ 5%:
+
+| Toolchain, workers | AnyCb | AnyTok (today's mechanism) | Guard (small fix) | TP |
+|---|---|---|---|---|
+| GCC, 1 | 0.87 / 0.82 | 0.60 / 0.51 | 0.88 ⚠ / 0.82 | 0.87 ⚠ / 0.51 |
+| GCC, 2 | 0.77 ⚠ / 0.83 | 0.56 ⚠ / 0.60 | 0.70 ⚠ / 0.78 | 0.45 ⚠ / 0.54 |
+| Clang, 1 | 0.93 ⚠ / 0.77 | 0.60 / 0.53 | 0.85 ⚠ / 0.78 | 0.83 ⚠ / 0.50 |
+| Clang, 2 | 0.65 ⚠ / 0.84 ⚠ | 0.51 ⚠ / 0.60 | 0.63 ⚠ / 0.82 | 0.40 ⚠ / 0.53 |
+| MSVC, 1 | 0.82 ⚠ / 0.70 | 0.47 ⚠ / 0.40 | 0.76 ⚠ / 0.67 | 0.37 ⚠ / 0.30 |
+| MSVC, 2 | 0.78 / 0.76 | 0.50 / 0.47 | 0.77 / 0.75 | 0.28 ⚠ / 0.38 |
+| GCC, 24 | 1.01 / 1.02 | 1.04 / 1.02 | 1.03 / 1.03 | 1.05 / 1.02 |
+| Clang, 24 | 0.96 / 1.01 | 0.93 / 1.01 | 0.98 / 1.02 | 0.91 / 1.02 |
+| MSVC, 24 | 0.74 / 0.74 | 0.73 / 0.77 | 0.73 / 0.79 | 0.52 / 0.71 |
+
+`StopCbPool` itself at 1 worker: GCC 5.08M and 8.99M, Clang 4.92M and
+9.08M, MSVC 15.1M ⚠ and 17.5M items/s. The GCC and Clang pairs differ by
+almost 2x between invocations while each invocation's ratios agree; that
+is the run-level effect again, so compare ratios within an invocation.
+Rows at 4 to 8 workers are ⚠ on GCC and Clang; at 16 workers they match
+the 24-worker rows.
+
 ### Results: reproducibility of the key comparisons
 
 Futures, tasks per second, every stage side by side. Stage 1 rows had
@@ -709,6 +747,26 @@ cv under 5%.
 - **On GCC and Clang at 24 workers, none of the steps matters** (0.95x
   to 1.07x on stable rows), as in Stage 4: there the mutex and the
   wake-up dominate whatever the condition variable is.
+- **The guarded wait removes the stop-token cost** (*reproduced*). On
+  every stable pair at 1 and 2 workers, `AnyTokenGuardPool` is within
+  0.05 of `AnyCbPool`, i.e. what is left is the condition-variable type.
+  Gain over today's mechanism (`AnyTokenPool`): MSVC 1.54x and 1.59x at 2
+  workers (both stable) and 1.67x at 1 worker (stable invocation); GCC
+  1.62x and Clang 1.47x at 1 worker (stable invocation). No difference at
+  16 to 24 workers on GCC and Clang.
+- **What the guard leaves is the `condition_variable_any` type itself**:
+  `AnyTokenGuardPool` reaches 0.67x to 0.82x of `StopCbPool` at 1 to 2
+  workers on the stable rows of all three toolchains, and 0.73x to 0.79x
+  on MSVC at 24 workers (both stable). So the full switch should be worth
+  a further 1.2x to 1.5x at 1 to 2 workers on every toolchain and about
+  1.3x on MSVC at 24 workers.
+- **`ThreadPool` is slower than `AnyTokenPool` on MSVC**, although both
+  wait the same way: 0.30x against 0.40x at 1 worker (stable invocation)
+  and 0.52x and 0.71x against 0.73x and 0.77x at 24 workers (all stable),
+  as in Stage 5 (0.33x against 0.39x). Its remaining differences
+  (`stopping_` check, `Task` built outside the lock, `post`'s wrapper
+  lambda) are therefore not free on MSVC. Not yet identified; re-measuring
+  after the fix will show whether it remains.
 - **Spinning before sleeping helps at 24 workers on GCC, by an amount
   that varies between stages** (`SpinPool` against `StopCbPool`, stable
   pairs only): GCC 1.11x to 1.14x in Stage 2 and 1.66x to 1.69x in Stage 3
@@ -858,17 +916,18 @@ cv under 5%.
 
 ### Next experiments
 
-- Remove `condition_variable_any` from `ThreadPool`'s hot path. Stage 5
-  located the cost: mostly the per-task stop-token `wait`, partly the
-  hidden mutex in `notify_one`. Two candidates, to be measured against
-  each other:
-  - only call the stop-token `wait` when the queue is empty, so it is paid
-    per sleep instead of per task (a small change that keeps the standard
-    library's stop wake-up; leaves the `notify_one` cost);
-  - switch to `stop_callback` plus a plain `condition_variable` (the
-    `StopCbPool` design: removes both costs, and the stop wake-up becomes
-    this project's responsibility). `StopCbPool` already passes
-    ThreadSanitizer in CI through `baseline_pool_test`.
+- Apply a fix to `ThreadPool` and re-run the `post` benchmark (Stage 6
+  measured both on baseline pools):
+  - the guarded wait (call the stop-token `wait` only when the queue is
+    empty): about 1.5x to 1.7x over today's mechanism at 1 to 2 workers, keeps
+    the standard library's stop wake-up;
+  - the `StopCbPool` design (`stop_callback` plus a plain
+    `condition_variable`): a further 1.2x to 1.5x at 1 to 2 workers and
+    about 1.3x on MSVC at 24 workers, but the stop wake-up becomes this
+    project's responsibility. `StopCbPool` already passes ThreadSanitizer
+    in CI through `baseline_pool_test`.
+- Find what makes `ThreadPool` slower than `AnyTokenPool` on MSVC (same
+  wait, 0.30x against 0.40x of `StopCbPool` at 1 worker).
 - Batched submit (one lock and one wake-up per batch), measured against
   `post`: at 16 to 24 workers removing the future changed nothing on GCC
   and Clang, which leaves the mutex and the wake-up.
@@ -901,7 +960,10 @@ cv under 5%.
       worker, no difference at 16 to 24 workers on GCC and Clang
 - [x] Locate `ThreadPool`'s extra cost: `condition_variable_any`, mostly
       its per-call stop-token `wait` (Stage 5)
-- [ ] Remove `condition_variable_any` from `ThreadPool`'s hot path
+- [x] Measure the two fixes on baseline pools: the guarded wait removes
+      the stop-token cost; the plain condition variable is worth a
+      further 1.2x to 1.5x at low worker counts (Stage 6)
+- [ ] Apply a fix to `ThreadPool`
 - [ ] Small-buffer storage in `Task`
 - [ ] Per-worker deques with work stealing (Chase-Lev), benchmarked on
       recursive fork-join workloads

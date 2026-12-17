@@ -87,5 +87,6 @@ int main() {
     check_pool<bench::SpinPool>("SpinPool");
     check_pool<bench::AnyCbPool>("AnyCbPool");
     check_pool<bench::AnyTokenPool>("AnyTokenPool");
+    check_pool<bench::AnyTokenGuardPool>("AnyTokenGuardPool");
     std::cout << "all baseline tests passed\n";
 }

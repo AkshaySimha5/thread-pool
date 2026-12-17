@@ -191,6 +191,7 @@ using bench::SkipNotifyPool;
 using bench::SpinPool;
 using bench::AnyCbPool;
 using bench::AnyTokenPool;
+using bench::AnyTokenGuardPool;
 using Cv = std::condition_variable;
 using CvAny = std::condition_variable_any;
 
@@ -223,5 +224,7 @@ BENCHMARK_TEMPLATE(BM_Notify_NoWaiter, CvAny)->UseRealTime();
 BENCHMARK_TEMPLATE(BM_Wait_Ready, Cv)->UseRealTime();
 BENCHMARK_TEMPLATE(BM_Wait_Ready, CvAny)->UseRealTime();
 BENCHMARK(BM_Wait_Ready_Token)->UseRealTime();
+// Stage 6: the guarded stop-token wait, a candidate fix for ThreadPool.
+BENCHMARK_TEMPLATE(BM_Throughput_Post, AnyTokenGuardPool)->Apply(ThreadArgs)->UseRealTime();
 
 BENCHMARK_MAIN();
