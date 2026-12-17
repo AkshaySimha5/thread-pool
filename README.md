@@ -124,8 +124,10 @@ the option is ignored. Sanitizers therefore run on Linux in CI.
 
 A GitHub Actions workflow ([docs/ci.md](docs/ci.md)) builds and runs
 `ctest` (`thread_pool_test`, `post_terminate_test`, `baseline_pool_test`)
-on every push to `main`. Run #2 (commit `9e5c405`, which includes `post`)
-passed all 11 jobs:
+on every push to `main`. Run #6 (commit `8b9b0a4`, the first with
+`ThreadPool` on the `stop_callback` design of Stage 7) passed all 11 jobs.
+The first passing run, #2 (commit `9e5c405`), tested the earlier
+`condition_variable_any` design:
 
 | Platform | Compilers | Build | Result |
 |---|---|---|---|
