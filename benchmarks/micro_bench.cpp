@@ -167,7 +167,7 @@ void BM_Wait_Ready(benchmark::State& state) {
 }
 
 // The same through condition_variable_any::wait(lock, stop_token, pred), as
-// ThreadPool calls it: the token is passed by value (a copy) and the call
+// ThreadPool called it before Stage 7: the token is passed by value and the call
 // registers and removes a stop_callback even though it never sleeps.
 void BM_Wait_Ready_Token(benchmark::State& state) {
     std::mutex m;
@@ -226,5 +226,7 @@ BENCHMARK_TEMPLATE(BM_Wait_Ready, CvAny)->UseRealTime();
 BENCHMARK(BM_Wait_Ready_Token)->UseRealTime();
 // Stage 6: the guarded stop-token wait, a candidate fix for ThreadPool.
 BENCHMARK_TEMPLATE(BM_Throughput_Post, AnyTokenGuardPool)->Apply(ThreadArgs)->UseRealTime();
+// Stage 7: the old ThreadPool mechanism as a same-run reference for submit.
+BENCHMARK_TEMPLATE(BM_Throughput_Counter, AnyTokenPool)->Apply(ThreadArgs)->UseRealTime();
 
 BENCHMARK_MAIN();

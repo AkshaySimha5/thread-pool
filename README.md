@@ -21,8 +21,9 @@ and then to benchmark it honestly against established libraries.
   `future::get()`; a throwing task never kills a worker
 - Move-only, type-erased `Task` wrapper (needed because `packaged_task`
   is move-only, and `std::function` is not until C++23)
-- Cooperative shutdown with `std::stop_token` and
-  `std::condition_variable_any`
+- Cooperative shutdown with `std::jthread` / `std::stop_token`: workers
+  sleep on a plain `std::condition_variable` and one `std::stop_callback`
+  per worker wakes them on stop
 - Explicit, idempotent `shutdown()` with **drain** semantics: all accepted
   tasks run before workers exit; `submit()` after shutdown throws
 
@@ -160,15 +161,17 @@ What this does and does not show:
   order, so the jthreads (which request stop and join) are torn down
   before the queue, mutex and condition variable they use. This also makes
   a constructor that fails partway clean up correctly.
-- **`condition_variable_any`** is used because it is the only standard
-  condition variable with a `stop_token`-aware `wait()`, which removes the
-  lost-wakeup race of a hand-rolled stop flag. The alternative, used by
-  `StopCbPool` in the benchmarks, is a plain `condition_variable` plus a
-  `stop_callback` that locks the mutex briefly and then calls
-  `notify_all()`; the brief lock is what prevents a lost wakeup. On MSVC
-  the plain `condition_variable` is measurably faster (see
-  [Benchmarks](#benchmarks)), so adopting that design in `ThreadPool` is an
-  open decision.
+- **A plain `condition_variable` plus one `stop_callback` per worker**
+  (since Stage 7). The callback locks the queue mutex, releases it, then
+  calls `notify_all()`. The brief lock is what prevents a lost wake-up: a
+  worker that has checked the queue but not yet gone to sleep still holds
+  the mutex, so the notify cannot slip in between. Until Stage 7,
+  `ThreadPool` used `condition_variable_any::wait(lock, stop_token,
+  pred)`, where the standard library provides that guarantee; Stages 5 and
+  6 showed it registered a `stop_callback` on every call (once per task,
+  under the queue mutex) and that `condition_variable_any::notify_one`
+  locks a hidden mutex. The design was first tested as `StopCbPool`,
+  including under ThreadSanitizer in CI.
 - **Skipping notifies is safe only under the queue mutex.** `SkipNotifyPool`
   reads its sleeper count in the same critical section as the push. A
   worker about to sleep then either sees the new task or is already
@@ -196,17 +199,17 @@ wake-up machinery:
 
 | Pool | Threads | Wake-up |
 |---|---|---|
-| `ThreadPool` (TP) | `std::jthread` | `condition_variable_any` with a stop token |
+| `ThreadPool` (TP) | `std::jthread` | since Stage 7 as SCB; Stages 1 to 6 measured the old design, `condition_variable_any` with a stop token (now `AnyTokenPool`) |
 | `CvPool` (CV) | `std::thread` | `condition_variable` + `bool` stop flag |
 | `StopCbPool` (SCB) | `std::jthread` | `condition_variable` + `stop_callback` |
 | `SkipNotifyPool` (Skip) | as SCB | as SCB, but `submit` notifies only if a worker is registered as sleeping |
 | `SpinPool` (Spin) | as SCB | as Skip, plus a worker polls the queue size for up to 1000 pause instructions before sleeping |
 | `AnyCbPool` (AnyCb, Stages 5 and 6) | as SCB | as SCB, but with `condition_variable_any` |
-| `AnyTokenPool` (AnyTok, Stages 5 and 6) | as SCB | `condition_variable_any::wait(lock, stop_token, pred)`, no `stop_callback` of its own: `ThreadPool`'s mechanism |
+| `AnyTokenPool` (AnyTok, Stages 5 to 7) | as SCB | `condition_variable_any::wait(lock, stop_token, pred)`, no `stop_callback` of its own: `ThreadPool`'s mechanism before Stage 7 |
 | `AnyTokenGuardPool` (Guard, Stage 6 only) | as SCB | as AnyTok, but the stop-token `wait` is called only when the queue is empty |
 
-Reading guide: if SCB matches CV and both differ from TP, the cost is
-`condition_variable_any`. Skip against SCB isolates the notify call; Spin
+Reading guide (Stages 1 to 6, old `ThreadPool`): if SCB matches CV and
+both differ from TP, the cost is `condition_variable_any`. Skip against SCB isolates the notify call; Spin
 against Skip isolates spinning. How to run: see
 [docs/build.md](docs/build.md#benchmarks).
 
@@ -254,8 +257,12 @@ against Skip isolates spinning. How to run: see
     `ThreadPool`. Same procedure (fresh builds, each toolchain twice, one
     process at a time, GCC, Clang, MSVC, GCC, Clang, MSVC, about 11
     minutes in all).
+  - **Stage 7, `ThreadPool` after the switch**: `submit`
+    (`BM_Throughput_Counter`) and `post` throughput for the new
+    `ThreadPool`, with `AnyTokenPool` (the old mechanism) and `StopCbPool`
+    in the same run. Same procedure (about 15 minutes in all).
 - Raw output of every stage is in [docs/results/](docs/results/), one set
-  of files per stage (`stage1_*` to `stage6_*`); the tables below were
+  of files per stage (`stage1_*` to `stage7_*`); the tables below were
   copied from those files.
 - **Runs that overlapped with another benchmark run.** The timestamps in
   the raw output show two benchmark processes running at the same time on
@@ -623,6 +630,42 @@ is the run-level effect again, so compare ratios within an invocation.
 Rows at 4 to 8 workers are ⚠ on GCC and Clang; at 16 workers they match
 the 24-worker rows.
 
+### Results: Stage 7, `ThreadPool` after the switch
+
+`ThreadPool` now uses the `StopCbPool` design. Absolute levels move
+between runs, so the old mechanism is measured in the same run through
+`AnyTokenPool`, which waits exactly as the old `ThreadPool` did.
+
+**New `ThreadPool` ÷ `AnyTokenPool` (the gain from the switch)**,
+invocation 1 / invocation 2; ⚠ if either row has cv ≥ 5%:
+
+| Toolchain, workers | `post` | `submit` |
+|---|---|---|
+| GCC, 1 | 2.15 / 2.02 ⚠ | 1.57 ⚠ / 1.74 ⚠ |
+| Clang, 1 | 2.43 / 2.11 ⚠ | 1.61 / 1.82 ⚠ |
+| MSVC, 1 | 1.62 / 1.68 ⚠ | 1.25 ⚠ / 1.34 ⚠ |
+| GCC, 24 | 1.04 / 0.96 | 1.00 / 1.02 |
+| Clang, 24 | 1.04 / 1.00 | 1.00 / 1.00 |
+| MSVC, 24 | 1.88 ⚠ / 1.52 | 1.71 / 1.37 |
+
+**New `ThreadPool` ÷ `StopCbPool`** (1.00 would mean the switch closed
+the whole gap):
+
+| Toolchain, workers | `post` | `submit` |
+|---|---|---|
+| GCC, 1 | 1.12 / 1.12 ⚠ | 1.16 ⚠ / 1.23 ⚠ |
+| Clang, 1 | 1.19 / 1.14 ⚠ | 1.15 / 1.25 ⚠ |
+| MSVC, 1 | 0.72 / 0.71 ⚠ | 0.86 ⚠ / 0.94 ⚠ |
+| GCC, 24 | 1.01 / 0.97 | 0.99 / 1.00 |
+| Clang, 24 | 1.00 / 0.97 | 1.00 / 0.99 |
+| MSVC, 24 | 1.27 ⚠ / 1.08 | 0.98 / 1.06 |
+
+New `ThreadPool` throughput at 1 worker with `post`: GCC 7.83M and
+6.11M, Clang 8.47M and 6.18M, MSVC 12.4M and 12.0M items/s. Rows at 2 to
+8 workers are mostly ⚠. One stable row stands out: Clang `submit` at 4
+workers, invocation 1, where `ThreadPool` ran 2.39x faster than
+`StopCbPool` (GCC agrees in direction, both invocations ⚠).
+
 ### Results: reproducibility of the key comparisons
 
 Futures, tasks per second, every stage side by side. Stage 1 rows had
@@ -760,7 +803,24 @@ cv under 5%.
   on MSVC at 24 workers (both stable). So the full switch should be worth
   a further 1.2x to 1.5x at 1 to 2 workers on every toolchain and about
   1.3x on MSVC at 24 workers.
-- **`ThreadPool` is slower than `AnyTokenPool` on MSVC**, although both
+- **Stage 7: the switch makes `ThreadPool` about 2x faster with `post`
+  at 1 worker on GCC and Clang and about 1.6x on MSVC** (2.15x, 2.43x and
+  1.62x in the stable invocation; the other invocation agrees, 2.02x,
+  2.11x and 1.68x, but is ⚠, so by the rule above this is *not yet
+  reproduced*). `submit` gains 1.25x to 1.82x at 1 worker, mostly ⚠.
+- **At 24 workers the switch changes nothing on GCC and Clang**
+  (*reproduced*: 0.96x to 1.04x, all stable) **and helps on MSVC**
+  (*reproduced* with `submit`: 1.71x and 1.37x, both stable; `post` 1.52x
+  in the stable invocation). There the new `ThreadPool` matches
+  `StopCbPool` (0.97x to 1.08x on stable rows).
+- **After the switch `ThreadPool` matches or beats `StopCbPool`, except
+  on MSVC at low worker counts.** At 1 worker on GCC and Clang it is
+  1.12x to 1.19x faster with `post` (stable invocation), plausibly because
+  it builds the `Task` before taking the lock (see Caveats; not tested).
+  On MSVC at 1 worker with `post` it reaches only 0.72x (stable
+  invocation), so one of its remaining differences costs something on
+  MSVC. This is the same gap the next bullet reported before the switch.
+- **`ThreadPool` was slower than `AnyTokenPool` on MSVC**, although both
   wait the same way: 0.30x against 0.40x at 1 worker (stable invocation)
   and 0.52x and 0.71x against 0.73x and 0.77x at 24 workers (all stable),
   as in Stage 5 (0.33x against 0.39x). Its remaining differences
@@ -916,18 +976,12 @@ cv under 5%.
 
 ### Next experiments
 
-- Apply a fix to `ThreadPool` and re-run the `post` benchmark (Stage 6
-  measured both on baseline pools):
-  - the guarded wait (call the stop-token `wait` only when the queue is
-    empty): about 1.5x to 1.7x over today's mechanism at 1 to 2 workers, keeps
-    the standard library's stop wake-up;
-  - the `StopCbPool` design (`stop_callback` plus a plain
-    `condition_variable`): a further 1.2x to 1.5x at 1 to 2 workers and
-    about 1.3x on MSVC at 24 workers, but the stop wake-up becomes this
-    project's responsibility. `StopCbPool` already passes ThreadSanitizer
-    in CI through `baseline_pool_test`.
-- Find what makes `ThreadPool` slower than `AnyTokenPool` on MSVC (same
-  wait, 0.30x against 0.40x of `StopCbPool` at 1 worker).
+- Find what makes `ThreadPool` slower than `StopCbPool` on MSVC at 1
+  worker with `post` (0.72x after the switch). The two now differ only in
+  the `stopping_` check, building the `Task` outside the lock, and
+  `post`'s wrapper lambda; a variant per difference would locate it.
+- Reproduce the Stage 7 gain at 1 worker (one stable invocation per
+  toolchain so far).
 - Batched submit (one lock and one wake-up per batch), measured against
   `post`: at 16 to 24 workers removing the future changed nothing on GCC
   and Clang, which leaves the mutex and the wake-up.
@@ -963,7 +1017,10 @@ cv under 5%.
 - [x] Measure the two fixes on baseline pools: the guarded wait removes
       the stop-token cost; the plain condition variable is worth a
       further 1.2x to 1.5x at low worker counts (Stage 6)
-- [ ] Apply a fix to `ThreadPool`
+- [x] Switch `ThreadPool` to `stop_callback` plus a plain
+      `condition_variable`: about 2x with `post` at 1 worker on GCC and
+      Clang, 1.6x on MSVC (one stable invocation each), 1.4x to 1.7x on
+      MSVC at 24 workers (Stage 7)
 - [ ] Small-buffer storage in `Task`
 - [ ] Per-worker deques with work stealing (Chase-Lev), benchmarked on
       recursive fork-join workloads

@@ -29,8 +29,10 @@ namespace thread_pool {
  *   workers finish every task already accepted, then joins them. Accepted
  *   tasks are never discarded.
  * - submit() or post() after shutdown has begun throws std::runtime_error.
- * - Workers are std::jthread; they sleep on a stop_token-aware condition
- *   variable, so a stop request wakes them without a hand-rolled flag.
+ * - Workers are std::jthread and sleep on a plain std::condition_variable.
+ *   Each worker registers one std::stop_callback, so a stop request (from
+ *   shutdown() or the jthread destructor) wakes them without a hand-rolled
+ *   flag.
  * 
  * Non-goals (for now): task dependencies, work stealing, priorities.
  */
@@ -112,8 +114,10 @@ private:
     std::queue<detail::Task> tasks_;
 
     std::mutex mutex_;
-    // stop_token-aware wait().
-    std::condition_variable_any condition_;
+    // A plain condition_variable; each worker's stop_callback wakes it on
+    // stop (see worker_loop). condition_variable_any's stop_token wait was
+    // replaced because it cost a stop_callback registration per task.
+    std::condition_variable condition_;
     bool stopping_ = false;  // guarded by mutex_
 
     // MUST stay the last member. Members are destroyed in reverse order, so

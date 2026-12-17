@@ -3,7 +3,9 @@
 // share the same design (single mutex + queue, detail::Task, packaged_task
 // futures); only the thread / wake-up machinery differs:
 //
-//   ThreadPool   std::jthread  + stop_token-aware condition_variable_any
+//   ThreadPool   until Stage 7: std::jthread + stop_token-aware
+//                condition_variable_any (kept as AnyTokenPool below); since
+//                Stage 7 the StopCbPool design
 //   CvPool       std::thread   + plain condition_variable + bool stop flag
 //   StopCbPool   std::jthread  + stop_callback + plain condition_variable
 //   SkipNotifyPool / SpinPool: wake-up experiments on top of StopCbPool (below)
@@ -13,6 +15,7 @@
 //                when the queue is empty (below)
 //
 // Reading the results:
+//   (Stages 1 to 6, old ThreadPool)
 //   StopCbPool ~ CvPool, both differ from ThreadPool  -> condition_variable_any is the cost
 //   StopCbPool ~ ThreadPool, both differ from CvPool  -> jthread / stop_token machinery
 //   all three similar                                 -> neither matters here
@@ -299,7 +302,8 @@ private:
 //   AnyCbPool     the same with condition_variable_any (its notify_one and
 //                 wait also lock a hidden internal mutex)
 //   AnyTokenPool  condition_variable_any::wait(lock, stop_token, pred) and no
-//                 stop_callback of its own: ThreadPool's mechanism. That wait
+//                 stop_callback of its own: ThreadPool's mechanism before
+//                 Stage 7 (the same-run reference for it since). That wait
 //                 registers and removes a stop_callback on EVERY call (once
 //                 per task, under m_), not once per worker.
 //   ThreadPool    AnyTokenPool plus its remaining differences (stopping_
@@ -405,7 +409,7 @@ private:
 };
 
 using AnyCbPool = AnyCvPool<false>;           // StopCbPool with condition_variable_any
-using AnyTokenPool = AnyCvPool<true>;         // ... + stop_token wait, ThreadPool's mechanism
+using AnyTokenPool = AnyCvPool<true>;         // ... + stop_token wait, ThreadPool's old mechanism
 using AnyTokenGuardPool = AnyCvPool<true, true>;  // ... but that wait only when the queue is empty
 
 using SkipNotifyPool = WakePool<true, 0>;     // StopCbPool + notify only if a worker sleeps

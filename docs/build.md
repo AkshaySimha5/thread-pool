@@ -192,7 +192,7 @@ work.
 | `BM_RoundTrip_Idle` | Submit one task to an idle (sleeping) pool and wait: wake-up latency |
 | `BM_Notify_NoWaiter<Cv>`, `<CvAny>` | One `notify_one()` with nobody waiting, on `condition_variable` / `condition_variable_any`; one thread |
 | `BM_Wait_Ready<Cv>`, `<CvAny>` | One `wait(lock, pred)` whose predicate is already true (never sleeps); one thread |
-| `BM_Wait_Ready_Token` | The same through `condition_variable_any::wait(lock, stop_token, pred)`, as `ThreadPool` calls it |
+| `BM_Wait_Ready_Token` | The same through `condition_variable_any::wait(lock, stop_token, pred)`, as `ThreadPool` called it before Stage 7 |
 | `BM_ThreadPerTask` | Cost of creating and joining one OS thread; the reason pools exist |
 
 The throughput and round-trip benchmarks run against pools that
@@ -201,19 +201,19 @@ futures, and differ only in thread and wake-up machinery:
 
 | Pool | Threads | Wake-up |
 |---|---|---|
-| `thread_pool::ThreadPool` | `std::jthread` | `condition_variable_any` with a stop token |
+| `thread_pool::ThreadPool` | `std::jthread` | `condition_variable` + `stop_callback`, as `StopCbPool` (until Stage 7: `condition_variable_any` with a stop token, now `AnyTokenPool`) |
 | `bench::CvPool` | `std::thread` | `condition_variable` + `bool` flag |
 | `bench::StopCbPool` | `std::jthread` | `condition_variable` + `stop_callback` |
 | `bench::SkipNotifyPool` | as `StopCbPool` | as `StopCbPool`, but `submit` notifies only if a worker is registered as sleeping |
 | `bench::SpinPool` | as `StopCbPool` | as `SkipNotifyPool`, plus a worker polls an atomic copy of the queue size for up to 1000 pause instructions before sleeping |
 | `bench::AnyCbPool` | as `StopCbPool` | as `StopCbPool`, but with `condition_variable_any` (only `BM_Throughput_Post`) |
-| `bench::AnyTokenPool` | as `StopCbPool` | `condition_variable_any::wait(lock, stop_token, pred)` and no `stop_callback` of its own, as `ThreadPool` (only `BM_Throughput_Post`) |
+| `bench::AnyTokenPool` | as `StopCbPool` | `condition_variable_any::wait(lock, stop_token, pred)` and no `stop_callback` of its own, as `ThreadPool` before Stage 7 (`BM_Throughput_Post` and `BM_Throughput_Counter`) |
 | `bench::AnyTokenGuardPool` | as `StopCbPool` | as `AnyTokenPool`, but the stop-token `wait` is called only when the queue is empty (only `BM_Throughput_Post`) |
 
 How to read a comparison:
 
-- `StopCbPool` close to `CvPool`, both different from `ThreadPool`: the
-  cost is `condition_variable_any`.
+- (Stages 1 to 6, old `ThreadPool`) `StopCbPool` close to `CvPool`, both
+  different from `ThreadPool`: the cost is `condition_variable_any`.
 - `StopCbPool` close to `ThreadPool`, both different from `CvPool`: the
   cost is the `jthread` / stop-token machinery.
 - `SkipNotifyPool` against `StopCbPool`: the effect of skipping the notify
