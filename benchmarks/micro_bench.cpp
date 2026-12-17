@@ -10,8 +10,11 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <future>
+#include <mutex>
+#include <stop_token>
 #include <thread>
 #include <vector>
 
@@ -137,6 +140,48 @@ void BM_ThreadPerTask(benchmark::State& state) {
     }
 }
 
+// Single condition-variable operations, one thread, no contention: what each
+// call costs by itself. These are lower bounds; in a pool the same atomics and
+// mutexes are shared between threads and cost more.
+
+// notify_one() with nobody waiting: the producer's per-task notify when all
+// workers are busy. condition_variable_any also locks its internal mutex here.
+template <typename Cv>
+void BM_Notify_NoWaiter(benchmark::State& state) {
+    Cv cv;
+    for (auto _ : state) cv.notify_one();
+}
+
+// wait(lock, pred) with pred already true: never sleeps, so this is what a
+// worker pays per task when work is waiting (the queue mutex is held).
+template <typename Cv>
+void BM_Wait_Ready(benchmark::State& state) {
+    std::mutex m;
+    Cv cv;
+    std::unique_lock<std::mutex> lock(m);
+    bool ready = true;
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(ready);
+        cv.wait(lock, [&] { return ready; });
+    }
+}
+
+// The same through condition_variable_any::wait(lock, stop_token, pred), as
+// ThreadPool calls it: the token is passed by value (a copy) and the call
+// registers and removes a stop_callback even though it never sleeps.
+void BM_Wait_Ready_Token(benchmark::State& state) {
+    std::mutex m;
+    std::condition_variable_any cv;
+    std::stop_source source;
+    std::stop_token token = source.get_token();
+    std::unique_lock<std::mutex> lock(m);
+    bool ready = true;
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(ready);
+        benchmark::DoNotOptimize(cv.wait(lock, token, [&] { return ready; }));
+    }
+}
+
 }  // namespace
 
 using thread_pool::ThreadPool;
@@ -144,6 +189,10 @@ using bench::CvPool;
 using bench::StopCbPool;
 using bench::SkipNotifyPool;
 using bench::SpinPool;
+using bench::AnyCbPool;
+using bench::AnyTokenPool;
+using Cv = std::condition_variable;
+using CvAny = std::condition_variable_any;
 
 BENCHMARK_TEMPLATE(BM_Throughput_Counter, ThreadPool)->Apply(ThreadArgs)->UseRealTime();
 BENCHMARK_TEMPLATE(BM_Throughput_Counter, CvPool)->Apply(ThreadArgs)->UseRealTime();
@@ -166,5 +215,13 @@ BENCHMARK_TEMPLATE(BM_RoundTrip_Idle, StopCbPool)->Arg(1)->Arg(4)->UseRealTime()
 BENCHMARK_TEMPLATE(BM_RoundTrip_Idle, SkipNotifyPool)->Arg(1)->Arg(4)->UseRealTime();
 BENCHMARK_TEMPLATE(BM_RoundTrip_Idle, SpinPool)->Arg(1)->Arg(4)->UseRealTime();
 BENCHMARK(BM_ThreadPerTask)->UseRealTime();
+// Stage 5: where ThreadPool's extra cost comes from (see AnyCvPool).
+BENCHMARK_TEMPLATE(BM_Throughput_Post, AnyCbPool)->Apply(ThreadArgs)->UseRealTime();
+BENCHMARK_TEMPLATE(BM_Throughput_Post, AnyTokenPool)->Apply(ThreadArgs)->UseRealTime();
+BENCHMARK_TEMPLATE(BM_Notify_NoWaiter, Cv)->UseRealTime();
+BENCHMARK_TEMPLATE(BM_Notify_NoWaiter, CvAny)->UseRealTime();
+BENCHMARK_TEMPLATE(BM_Wait_Ready, Cv)->UseRealTime();
+BENCHMARK_TEMPLATE(BM_Wait_Ready, CvAny)->UseRealTime();
+BENCHMARK(BM_Wait_Ready_Token)->UseRealTime();
 
 BENCHMARK_MAIN();

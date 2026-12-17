@@ -7,6 +7,8 @@
 //   CvPool       std::thread   + plain condition_variable + bool stop flag
 //   StopCbPool   std::jthread  + stop_callback + plain condition_variable
 //   SkipNotifyPool / SpinPool: wake-up experiments on top of StopCbPool (below)
+//   AnyCbPool / AnyTokenPool: steps from StopCbPool towards ThreadPool's
+//                wake-up mechanism, one change at a time (below)
 //
 // Reading the results:
 //   StopCbPool ~ CvPool, both differ from ThreadPool  -> condition_variable_any is the cost
@@ -288,6 +290,105 @@ private:
     // Last member: jthreads are destroyed (stop + join) before the state they use.
     std::vector<std::jthread> workers_;
 };
+
+// Locating ThreadPool's extra cost, one change at a time:
+//
+//   StopCbPool    plain condition_variable, one stop_callback per worker
+//   AnyCbPool     the same with condition_variable_any (its notify_one and
+//                 wait also lock a hidden internal mutex)
+//   AnyTokenPool  condition_variable_any::wait(lock, stop_token, pred) and no
+//                 stop_callback of its own: ThreadPool's mechanism. That wait
+//                 registers and removes a stop_callback on EVERY call (once
+//                 per task, under m_), not once per worker.
+//   ThreadPool    AnyTokenPool plus its remaining differences (stopping_
+//                 check, Task built outside the lock, wrapper lambda in post)
+//
+// Each step is a separate pool so StopCbPool's code, and therefore its
+// earlier results, stay unchanged.
+template <bool kTokenWait>
+class AnyCvPool {
+public:
+    explicit AnyCvPool(std::size_t n) {
+        workers_.reserve(n);
+        for (std::size_t i = 0; i < n; ++i)
+            workers_.emplace_back([this](std::stop_token st) { loop(st); });
+    }
+    ~AnyCvPool() {
+        for (auto& w : workers_) w.request_stop();
+        for (auto& w : workers_) {
+            if (w.joinable()) w.join();
+        }
+    }
+    AnyCvPool(const AnyCvPool&) = delete;
+    AnyCvPool& operator=(const AnyCvPool&) = delete;
+
+    template <typename F>
+    auto submit(F&& f) -> std::future<std::invoke_result_t<std::decay_t<F>>> {
+        using R = std::invoke_result_t<std::decay_t<F>>;
+        std::packaged_task<R()> pt(std::forward<F>(f));
+        auto fut = pt.get_future();
+        {
+            std::lock_guard<std::mutex> lock(m_);
+            q_.push(Task(std::move(pt)));
+        }
+        cv_.notify_one();
+        return fut;
+    }
+
+    // No future; built like submit(), see CvPool::post.
+    template <typename F>
+    void post(F&& f) {
+        {
+            std::lock_guard<std::mutex> lock(m_);
+            q_.push(Task([fn = std::forward<F>(f)]() mutable noexcept { fn(); }));
+        }
+        cv_.notify_one();
+    }
+
+private:
+    void loop(std::stop_token st) {
+        if constexpr (kTokenWait) {
+            // As ThreadPool: the library wakes the waiter on stop. wait()
+            // returns false only if stop was requested and the queue is empty.
+            while (true) {
+                Task t;
+                {
+                    std::unique_lock<std::mutex> lock(m_);
+                    if (!cv_.wait(lock, st, [&] { return !q_.empty(); })) return;
+                    t = std::move(q_.front());
+                    q_.pop();
+                }
+                t();
+            }
+        } else {
+            // As StopCbPool (see the comment there on the empty critical section).
+            std::stop_callback wake(st, [this] {
+                { std::lock_guard<std::mutex> lock(m_); }
+                cv_.notify_all();
+            });
+            while (true) {
+                Task t;
+                {
+                    std::unique_lock<std::mutex> lock(m_);
+                    cv_.wait(lock, [&] { return st.stop_requested() || !q_.empty(); });
+                    if (q_.empty()) return;
+                    t = std::move(q_.front());
+                    q_.pop();
+                }
+                t();
+            }
+        }
+    }
+
+    std::queue<Task> q_;
+    std::mutex m_;
+    std::condition_variable_any cv_;
+    // Last member: jthreads are destroyed (stop + join) before the state they use.
+    std::vector<std::jthread> workers_;
+};
+
+using AnyCbPool = AnyCvPool<false>;           // StopCbPool with condition_variable_any
+using AnyTokenPool = AnyCvPool<true>;         // ... + stop_token wait, ThreadPool's mechanism
 
 using SkipNotifyPool = WakePool<true, 0>;     // StopCbPool + notify only if a worker sleeps
 using SpinPool = WakePool<true, 1000>;        // ... + spin up to 1000 pauses before sleeping

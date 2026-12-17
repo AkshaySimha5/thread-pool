@@ -189,8 +189,8 @@ What this does and does not show:
 ## Benchmarks
 
 The suite measures the pool's own overhead using **empty tasks**, so it is
-a worst case for scheduling cost, not a model of real workloads. Each
-benchmark runs against five pools that share the same single-mutex queue,
+a worst case for scheduling cost, not a model of real workloads. The
+benchmarks run against pools that share the same single-mutex queue,
 `Task` type and `packaged_task` futures and differ only in thread and
 wake-up machinery:
 
@@ -201,6 +201,8 @@ wake-up machinery:
 | `StopCbPool` (SCB) | `std::jthread` | `condition_variable` + `stop_callback` |
 | `SkipNotifyPool` (Skip) | as SCB | as SCB, but `submit` notifies only if a worker is registered as sleeping |
 | `SpinPool` (Spin) | as SCB | as Skip, plus a worker polls the queue size for up to 1000 pause instructions before sleeping |
+| `AnyCbPool` (AnyCb, Stage 5 only) | as SCB | as SCB, but with `condition_variable_any` |
+| `AnyTokenPool` (AnyTok, Stage 5 only) | as SCB | `condition_variable_any::wait(lock, stop_token, pred)`, no `stop_callback` of its own: `ThreadPool`'s mechanism |
 
 Reading guide: if SCB matches CV and both differ from TP, the cost is
 `condition_variable_any`. Skip against SCB isolates the notify call; Spin
@@ -239,8 +241,15 @@ against Skip isolates spinning. How to run: see
     toolchain twice, strictly one process at a time, in the order GCC,
     Clang, MSVC, GCC, Clang, MSVC (about 25 minutes in all). Run from a
     Claude Code session; the machine was not otherwise controlled.
+  - **Stage 5, the cost of `condition_variable_any`**: `post` throughput
+    for `StopCbPool`, `AnyCbPool`, `AnyTokenPool` and `ThreadPool`, plus
+    five single-call benchmarks (one thread, no contention). Same
+    procedure as Stage 4: fresh builds, each toolchain twice, strictly
+    one process at a time, GCC, Clang, MSVC, GCC, Clang, MSVC (about 11
+    minutes in all), from a Claude Code session on an otherwise
+    uncontrolled machine.
 - Raw output of every stage is in [docs/results/](docs/results/), one set
-  of files per stage (`stage1_*` to `stage4_*`); the tables below were
+  of files per stage (`stage1_*` to `stage5_*`); the tables below were
   copied from those files.
 - **Runs that overlapped with another benchmark run.** The timestamps in
   the raw output show two benchmark processes running at the same time on
@@ -522,6 +531,60 @@ The large MSVC values at 2 to 4 workers come from ⚠ `submit` rows.
 worker count; the other pools drop below it at 1 to 2 workers (1 to 4 on
 MSVC).
 
+### Results: Stage 5, the cost of `condition_variable_any`
+
+Stage 4 left `ThreadPool` 1.7x to 3.1x behind `StopCbPool` at 1 worker,
+with `condition_variable_any` as the suspect. Both standard libraries
+(libstdc++ 14.2 and MSVC 14.51 headers) show two costs in it:
+
+- `notify_one()` locks a hidden internal mutex on every call.
+- `wait(lock, stop_token, pred)`, which `ThreadPool`'s worker calls once
+  per task, registers and removes a `stop_callback` on **every call**,
+  even when a task is already waiting and it never sleeps (libstdc++ also
+  copies a `shared_ptr<mutex>`). This happens while the worker holds the
+  queue mutex.
+
+Stage 5 measures each cost on its own, then walks from `StopCbPool` to
+`ThreadPool` one change at a time.
+
+**Single calls**, nanoseconds per call, invocation 1 / invocation 2 (one
+thread, no contention; lower bounds for the cost inside a pool):
+
+| Operation | GCC | Clang | MSVC |
+|---|---|---|---|
+| `notify_one`, nobody waiting, `condition_variable` | 2.02 / 2.16 | 2.06 ⚠ / 2.15 | 1.70 / 1.74 |
+| `notify_one`, nobody waiting, `condition_variable_any` | 12.8 / 13.7 | 12.9 / 13.7 | 11.8 / 12.0 |
+| `wait(lock, pred)`, pred already true, `condition_variable` | 0.18 / 0.19 | 0.18 / 0.19 | 0.97 / 0.95 |
+| `wait(lock, pred)`, pred already true, `condition_variable_any` | 0.18 / 0.19 | 0.18 / 0.19 | 0.95 / 0.95 |
+| `wait(lock, stop_token, pred)`, pred already true | 39.6 / 42.1 | 39.7 / 41.8 | 33.6 / 33.5 |
+
+**`post` throughput relative to `StopCbPool`**, one change per column,
+invocation 1 / invocation 2; ⚠ if either row has cv ≥ 5%:
+
+| Toolchain, workers | AnyCb (cv type) | AnyTok (+ stop_token wait) | TP (+ its other differences) |
+|---|---|---|---|
+| GCC, 1 | 1.21 ⚠ / 0.96 ⚠ | 0.86 ⚠ / 0.61 ⚠ | 0.79 ⚠ / 0.74 ⚠ |
+| Clang, 1 | 0.88 / 0.90 ⚠ | 0.52 / 0.60 ⚠ | 0.60 ⚠ / 0.79 ⚠ |
+| MSVC, 1 | 0.80 / 0.80 | 0.39 / 0.39 ⚠ | 0.32 ⚠ / 0.33 |
+| GCC, 24 | 1.03 / 1.04 | 1.03 / 1.07 | 0.57 / 1.05 |
+| Clang, 24 | 0.98 / 1.04 | 0.95 ⚠ / 1.04 | 0.99 / 1.04 |
+| MSVC, 24 | 0.78 / 0.74 | 0.48 / 0.75 | 0.75 / 0.69 |
+
+`StopCbPool` itself at 1 worker: GCC 5.38M ⚠ and 5.70M ⚠, Clang 6.78M
+and 5.54M ⚠, MSVC 17.7M and 17.2M items/s. Rows at 2 to 8 workers are
+mostly ⚠ on GCC and Clang. (GCC TP at 24 workers, 0.57 then 1.05: in
+invocation 1 the other three pools ran at the higher ~160k level and TP
+at ~90k; in invocation 2 all four were at ~90k. That is the run-level
+effect described in the findings.)
+
+**`submit_share` at 1 worker** (all cv under 2%):
+
+| Toolchain | SCB | AnyCb | AnyTok | TP |
+|---|---|---|---|---|
+| GCC | 0.91 / 0.92 | 0.99 / 0.95 | 0.99 / 1.00 | 1.00 / 1.00 |
+| Clang | 0.95 / 0.91 | 0.94 / 0.95 | 1.00 / 1.00 | 1.00 / 1.00 |
+| MSVC | 0.57 / 0.57 | 0.70 / 0.70 | 0.98 / 0.98 | 1.00 / 1.00 |
+
 ### Results: reproducibility of the key comparisons
 
 Futures, tasks per second, every stage side by side. Stage 1 rows had
@@ -619,7 +682,33 @@ cv under 5%.
   `StopCbPool` in `condition_variable_any` and in two details that should
   favour `ThreadPool` or cost little (see Caveats), so the likeliest cause
   is `condition_variable_any`, now on every toolchain at low worker
-  counts, not only on MSVC. Not profiled.
+  counts, not only on MSVC. Stage 5 confirms this; see the next findings.
+- **Each `condition_variable_any` cost exists on every toolchain**
+  (*reproduced*, single-call benchmarks, both invocations, cv under 5%
+  except one Clang row): `notify_one` with nobody waiting costs 11.8 to 13.7
+  ns instead of 1.7 to 2.2 ns (the hidden mutex), and a `wait` with a
+  stop token whose predicate is already true costs 34 to 42 ns instead of
+  0.2 to 1 ns (the per-call `stop_callback`). The second is paid once per
+  task by `ThreadPool`'s worker while it holds the queue mutex.
+- **On MSVC at 1 worker, `condition_variable_any` explains most of
+  `ThreadPool`'s gap to `StopCbPool`, and the stop-token wait is the
+  larger part** (*reproduced*: every step is stable in at least one
+  invocation and matches the other). Relative to `StopCbPool`: changing
+  only the cv type gives 0.80x and 0.80x; adding the stop-token wait gives
+  0.39x and 0.39x; `ThreadPool` is at 0.32x and 0.33x. In log terms, the
+  cv type is about a fifth of the gap, the stop-token wait about two
+  thirds, and `ThreadPool`'s remaining differences the rest. `submit_share`
+  moves the same way: 0.57 (SCB), 0.70, 0.98, 1.00 (TP), so it is the
+  stop-token wait that makes the submitting thread the bottleneck. Clang
+  agrees in its stable invocation (0.88x, 0.52x); GCC's rows at 1 worker
+  are all ⚠.
+- **On MSVC at 24 workers, the cv type alone costs about a quarter**
+  (*reproduced*: 0.78x and 0.74x, both stable), and `ThreadPool` is at
+  0.75x and 0.69x. The stop-token step is not consistent (0.48x, then
+  0.75x).
+- **On GCC and Clang at 24 workers, none of the steps matters** (0.95x
+  to 1.07x on stable rows), as in Stage 4: there the mutex and the
+  wake-up dominate whatever the condition variable is.
 - **Spinning before sleeping helps at 24 workers on GCC, by an amount
   that varies between stages** (`SpinPool` against `StopCbPool`, stable
   pairs only): GCC 1.11x to 1.14x in Stage 2 and 1.66x to 1.69x in Stage 3
@@ -769,12 +858,17 @@ cv under 5%.
 
 ### Next experiments
 
-- Switch `ThreadPool` to `stop_callback` plus a plain
-  `condition_variable` (the `StopCbPool` design): with `post`,
-  `ThreadPool` is 1.7x to 3.1x slower than `StopCbPool` at 1 worker on
-  GCC and MSVC, and 1.6x to 1.8x at 24 workers on MSVC. `StopCbPool`
-  already passes ThreadSanitizer in CI (through `baseline_pool_test`), and
-  CI will check `ThreadPool` after the switch.
+- Remove `condition_variable_any` from `ThreadPool`'s hot path. Stage 5
+  located the cost: mostly the per-task stop-token `wait`, partly the
+  hidden mutex in `notify_one`. Two candidates, to be measured against
+  each other:
+  - only call the stop-token `wait` when the queue is empty, so it is paid
+    per sleep instead of per task (a small change that keeps the standard
+    library's stop wake-up; leaves the `notify_one` cost);
+  - switch to `stop_callback` plus a plain `condition_variable` (the
+    `StopCbPool` design: removes both costs, and the stop wake-up becomes
+    this project's responsibility). `StopCbPool` already passes
+    ThreadSanitizer in CI through `baseline_pool_test`.
 - Batched submit (one lock and one wake-up per batch), measured against
   `post`: at 16 to 24 workers removing the future changed nothing on GCC
   and Clang, which leaves the mutex and the wake-up.
@@ -805,6 +899,9 @@ cv under 5%.
 - [ ] Task-granularity benchmark
 - [x] Future-less `post()`: about 1.8x to 2.7x faster than `submit` at 1
       worker, no difference at 16 to 24 workers on GCC and Clang
+- [x] Locate `ThreadPool`'s extra cost: `condition_variable_any`, mostly
+      its per-call stop-token `wait` (Stage 5)
+- [ ] Remove `condition_variable_any` from `ThreadPool`'s hot path
 - [ ] Small-buffer storage in `Task`
 - [ ] Per-worker deques with work stealing (Chase-Lev), benchmarked on
       recursive fork-join workloads

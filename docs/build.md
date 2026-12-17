@@ -190,9 +190,12 @@ work.
 | `BM_Throughput_Post` | The same as `BM_Throughput_Counter`, but with `post` (no future at all). The two share one function, so the gap between them is the cost of the future |
 | `BM_Throughput_Futures` | Tasks/sec, every future collected and waited on. Also reports `submit_share` (fraction of the time spent in the submit loop; near 1 means the submitting thread is the bottleneck) and, for `SkipNotifyPool` / `SpinPool`, `notify_share` (fraction of submits that called `notify_one()`) |
 | `BM_RoundTrip_Idle` | Submit one task to an idle (sleeping) pool and wait: wake-up latency |
+| `BM_Notify_NoWaiter<Cv>`, `<CvAny>` | One `notify_one()` with nobody waiting, on `condition_variable` / `condition_variable_any`; one thread |
+| `BM_Wait_Ready<Cv>`, `<CvAny>` | One `wait(lock, pred)` whose predicate is already true (never sleeps); one thread |
+| `BM_Wait_Ready_Token` | The same through `condition_variable_any::wait(lock, stop_token, pred)`, as `ThreadPool` calls it |
 | `BM_ThreadPerTask` | Cost of creating and joining one OS thread; the reason pools exist |
 
-The throughput and round-trip benchmarks run against five pools that
+The throughput and round-trip benchmarks run against pools that
 share the same single-mutex queue, `Task` type and `packaged_task`
 futures, and differ only in thread and wake-up machinery:
 
@@ -203,6 +206,8 @@ futures, and differ only in thread and wake-up machinery:
 | `bench::StopCbPool` | `std::jthread` | `condition_variable` + `stop_callback` |
 | `bench::SkipNotifyPool` | as `StopCbPool` | as `StopCbPool`, but `submit` notifies only if a worker is registered as sleeping |
 | `bench::SpinPool` | as `StopCbPool` | as `SkipNotifyPool`, plus a worker polls an atomic copy of the queue size for up to 1000 pause instructions before sleeping |
+| `bench::AnyCbPool` | as `StopCbPool` | as `StopCbPool`, but with `condition_variable_any` (only `BM_Throughput_Post`) |
+| `bench::AnyTokenPool` | as `StopCbPool` | `condition_variable_any::wait(lock, stop_token, pred)` and no `stop_callback` of its own, as `ThreadPool` (only `BM_Throughput_Post`) |
 
 How to read a comparison:
 
