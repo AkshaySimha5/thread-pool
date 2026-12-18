@@ -263,6 +263,10 @@ against Skip isolates spinning. How to run: see
     (`BM_Throughput_Counter`) and `post` throughput for the new
     `ThreadPool`, with `AnyTokenPool` (the old mechanism) and `StopCbPool`
     in the same run. Same procedure (about 15 minutes in all).
+  - **Stage 7 reproduction**: the same benchmarks, three more
+    invocations per toolchain (invocations 3 to 5) in a later session,
+    from fresh builds of the same library code. One process at a time,
+    GCC, Clang, MSVC, three times over, about 21 minutes in all.
 - Raw output of every stage is in [docs/results/](docs/results/), one set
   of files per stage (`stage1_*` to `stage7_*`); the tables below were
   copied from those files.
@@ -668,6 +672,44 @@ New `ThreadPool` throughput at 1 worker with `post`: GCC 7.83M and
 workers, invocation 1, where `ThreadPool` ran 2.39x faster than
 `StopCbPool` (GCC agrees in direction, both invocations ⚠).
 
+**Reproduction, invocations 1 to 5.** Invocations 1 and 2 are the tables
+above; 3 to 5 ran in a later session. ⚠ if either row has cv ≥ 5%.
+
+New `ThreadPool` ÷ `AnyTokenPool` (the gain from the switch):
+
+| Toolchain, workers | `post` | `submit` |
+|---|---|---|
+| GCC, 1 | 2.15 / 2.02 ⚠ / 1.67 / 1.64 / 1.73 | 1.57 ⚠ / 1.74 ⚠ / 1.39 / 1.39 / 1.36 |
+| Clang, 1 | 2.43 / 2.11 ⚠ / 1.81 / 1.85 / 1.88 | 1.61 / 1.82 ⚠ / 1.45 / 1.41 / 2.15 |
+| MSVC, 1 | 1.62 / 1.68 ⚠ / 1.50 / 2.21 / 1.97 ⚠ | 1.25 ⚠ / 1.34 ⚠ / 1.18 / 1.33 / 1.35 |
+| GCC, 24 | 1.04 / 0.96 / 0.98 / 0.96 / 0.99 | 1.00 / 1.02 / 0.96 / 0.96 / 0.98 |
+| Clang, 24 | 1.04 / 1.00 / 0.99 / 0.99 / 0.96 | 1.00 / 1.00 / 0.97 / 0.97 / 0.96 |
+| MSVC, 24 | 1.88 ⚠ / 1.52 / 1.35 / 1.42 / 1.43 | 1.71 / 1.37 / 1.30 / 1.34 / 1.32 |
+
+New `ThreadPool` ÷ `StopCbPool`:
+
+| Toolchain, workers | `post` | `submit` |
+|---|---|---|
+| GCC, 1 | 1.12 / 1.12 ⚠ / 0.87 / 0.84 / 0.88 | 1.16 ⚠ / 1.23 ⚠ / 1.10 / 1.09 / 1.08 |
+| Clang, 1 | 1.19 / 1.14 ⚠ / 0.98 / 0.97 / 0.98 | 1.15 / 1.25 ⚠ / 1.09 / 1.09 / 1.11 |
+| MSVC, 1 | 0.72 / 0.71 ⚠ / 0.69 / 0.77 / 0.76 | 0.86 ⚠ / 0.94 ⚠ / 0.86 ⚠ / 0.87 / 0.87 |
+| MSVC, 2 | 0.80 ⚠ / 0.51 ⚠ / 0.57 / 0.61 / 0.61 | 0.82 / 0.79 ⚠ / 0.72 / 0.71 / 0.73 |
+| MSVC, 4 | 0.67 ⚠ / 0.47 ⚠ / 0.41 / 0.42 / 0.42 | 0.82 / 0.78 ⚠ / 0.78 / 0.75 / 0.74 |
+| Clang, 4 | 0.89 / 0.83 ⚠ / 1.02 ⚠ / 1.07 ⚠ / 1.08 | 2.39 / 2.04 ⚠ / 2.33 / 2.20 ⚠ / 2.17 ⚠ |
+
+Throughput with `post` at 1 worker, items/s, invocation 1 then 3 to 5
+(invocation 2 is lower for every pool):
+
+| Toolchain | `ThreadPool` | `StopCbPool` | `AnyTokenPool` |
+|---|---|---|---|
+| GCC | 7.83M; 7.59M, 7.68M, 7.96M | 7.01M; 8.76M, 9.19M, 9.03M | 3.65M; 4.53M, 4.68M, 4.61M |
+| Clang | 8.47M; 8.58M, 8.51M, 8.52M | 7.13M; 8.79M, 8.78M, 8.69M | 3.48M; 4.74M, 4.59M, 4.52M |
+| MSVC | 12.4M; 12.6M, 14.0M, 13.9M | 17.3M; 18.2M, 18.2M, 18.4M | 7.67M; 8.41M, 6.33M, 7.07M |
+
+On GCC and Clang `ThreadPool` held its level across both sessions; the
+two comparison pools ran faster in the later one. That is why its ratios
+fell between invocation 1 and invocations 3 to 5.
+
 ### Results: reproducibility of the key comparisons
 
 Futures, tasks per second, every stage side by side. Stage 1 rows had
@@ -805,23 +847,37 @@ cv under 5%.
   on MSVC at 24 workers (both stable). So the full switch should be worth
   a further 1.2x to 1.5x at 1 to 2 workers on every toolchain and about
   1.3x on MSVC at 24 workers.
-- **Stage 7: the switch makes `ThreadPool` about 2x faster with `post`
-  at 1 worker on GCC and Clang and about 1.6x on MSVC** (2.15x, 2.43x and
-  1.62x in the stable invocation; the other invocation agrees, 2.02x,
-  2.11x and 1.68x, but is ⚠, so by the rule above this is *not yet
-  reproduced*). `submit` gains 1.25x to 1.82x at 1 worker, mostly ⚠.
+- **Stage 7: the switch makes `ThreadPool` 1.5x to 2.4x faster with
+  `post` at 1 worker on every toolchain** (*reproduced*, stable
+  invocations only: GCC 1.64x to 2.15x in 4 of 5, Clang 1.81x to 2.43x in
+  4 of 5, MSVC 1.50x to 2.21x in 3 of 5). The size depends on the
+  session: on GCC and Clang invocation 1 gave the highest values and
+  invocations 3 to 5 agree with each other at 1.6x to 1.9x. `submit`
+  gains 1.18x to 2.15x at 1 worker (*reproduced*, stable invocations:
+  GCC 1.36x to 1.39x in 3, Clang 1.41x to 2.15x in 4, MSVC 1.18x to 1.35x
+  in 3).
 - **At 24 workers the switch changes nothing on GCC and Clang**
   (*reproduced*: 0.96x to 1.04x, all stable) **and helps on MSVC**
-  (*reproduced* with `submit`: 1.71x and 1.37x, both stable; `post` 1.52x
-  in the stable invocation). There the new `ThreadPool` matches
+  (*reproduced*: `submit` 1.30x to 1.71x in all 5 invocations, `post`
+  1.35x to 1.52x in 4 of 5). There the new `ThreadPool` matches
   `StopCbPool` (0.97x to 1.08x on stable rows).
-- **After the switch `ThreadPool` matches or beats `StopCbPool`, except
-  on MSVC at low worker counts.** At 1 worker on GCC and Clang it is
-  1.12x to 1.19x faster with `post` (stable invocation), plausibly because
-  it builds the `Task` before taking the lock (see Caveats; not tested).
-  On MSVC at 1 worker with `post` it reaches only 0.72x (stable
-  invocation), so one of its remaining differences costs something on
-  MSVC. This is the same gap the next bullet reported before the switch.
+- **After the switch `ThreadPool` is level with `StopCbPool` at 16 to 24
+  workers on every toolchain and slower on MSVC at 1 to 4 workers.** On
+  MSVC with `post` it reaches 0.69x to 0.77x at 1 worker (*reproduced*,
+  4 of 5 stable), and 0.57x to 0.61x at 2 workers and 0.41x to 0.42x at
+  4 workers (stable in invocations 3 to 5, one session); `submit` shows
+  the same at 0.71x to 0.87x. So one of its remaining differences costs
+  something on MSVC. This is the same gap the next bullet reported before
+  the switch.
+- **At 1 worker on GCC and Clang the comparison with `StopCbPool` is not
+  settled.** With `post`, `ThreadPool` was 1.12x to 1.19x faster in
+  invocation 1 and 0.84x to 0.98x of it in invocations 3 to 5 (all
+  stable); `ThreadPool` itself held its level, the comparison pool moved.
+  With `submit`, `ThreadPool` was faster in every stable invocation (GCC
+  1.08x to 1.10x, Clang 1.09x to 1.15x), but GCC's stable rows all come
+  from one session. Clang `submit` at 4 workers was 2.33x to 2.39x faster
+  than `StopCbPool` (invocations 1 and 3, stable); the rest are ⚠ but
+  agree (2.04x to 2.20x).
 - **`ThreadPool` was slower than `AnyTokenPool` on MSVC**, although both
   wait the same way: 0.30x against 0.40x at 1 worker (stable invocation)
   and 0.52x and 0.71x against 0.73x and 0.77x at 24 workers (all stable),
@@ -922,6 +978,11 @@ cv under 5%.
   compiler.
 - "At least 2x faster at 1 worker on MSVC" (earlier wording): the later
   invocations show 1.4x to 3.3x.
+- "After the switch `ThreadPool` is 1.12x to 1.19x faster than
+  `StopCbPool` with `post` at 1 worker on GCC and Clang, plausibly because
+  it builds the `Task` before taking the lock" (Stage 7, one stable
+  invocation): invocations 3 to 5 gave 0.84x to 0.98x, all stable.
+  Withdrawn.
 
 ### Caveats
 
@@ -978,12 +1039,11 @@ cv under 5%.
 
 ### Next experiments
 
-- Find what makes `ThreadPool` slower than `StopCbPool` on MSVC at 1
-  worker with `post` (0.72x after the switch). The two now differ only in
-  the `stopping_` check, building the `Task` outside the lock, and
-  `post`'s wrapper lambda; a variant per difference would locate it.
-- Reproduce the Stage 7 gain at 1 worker (one stable invocation per
-  toolchain so far).
+- Find what makes `ThreadPool` slower than `StopCbPool` on MSVC at 1 to
+  4 workers with `post` (0.69x to 0.77x at 1 worker, 0.41x to 0.42x at 4
+  workers after the switch). The two now differ only in the `stopping_`
+  check, building the `Task` outside the lock, and `post`'s wrapper
+  lambda; a variant per difference would locate it.
 - Batched submit (one lock and one wake-up per batch), measured against
   `post`: at 16 to 24 workers removing the future changed nothing on GCC
   and Clang, which leaves the mutex and the wake-up.
@@ -1020,9 +1080,9 @@ cv under 5%.
       the stop-token cost; the plain condition variable is worth a
       further 1.2x to 1.5x at low worker counts (Stage 6)
 - [x] Switch `ThreadPool` to `stop_callback` plus a plain
-      `condition_variable`: about 2x with `post` at 1 worker on GCC and
-      Clang, 1.6x on MSVC (one stable invocation each), 1.4x to 1.7x on
-      MSVC at 24 workers (Stage 7)
+      `condition_variable`: 1.5x to 2.4x with `post` at 1 worker on every
+      toolchain, 1.3x to 1.7x on MSVC at 24 workers (Stage 7, reproduced
+      in five invocations)
 - [ ] Small-buffer storage in `Task`
 - [ ] Per-worker deques with work stealing (Chase-Lev), benchmarked on
       recursive fork-join workloads
