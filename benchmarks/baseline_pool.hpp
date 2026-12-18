@@ -13,6 +13,8 @@
 //                wake-up mechanism, one change at a time (below)
 //   AnyTokenGuardPool: AnyTokenPool, but the stop-token wait is called only
 //                when the queue is empty (below)
+//   StepPool:    StopCbPool plus ThreadPool's remaining differences, one at
+//                a time (Stage 8, below)
 //
 // Reading the results:
 //   (Stages 1 to 6, old ThreadPool)
@@ -31,6 +33,7 @@
 #include <future>
 #include <mutex>
 #include <queue>
+#include <stdexcept>
 #include <stop_token>
 #include <thread>
 #include <type_traits>
@@ -45,6 +48,14 @@
 #define BENCH_CPU_RELAX() __builtin_ia32_pause()
 #else
 #define BENCH_CPU_RELAX() ((void)0)
+#endif
+
+// Stops the compiler from inlining a function into its caller, so a call
+// costs what a call into another translation unit costs (no LTO here).
+#if defined(_MSC_VER) && !defined(__clang__)
+#define BENCH_NOINLINE __declspec(noinline)
+#else
+#define BENCH_NOINLINE __attribute__((noinline))
 #endif
 
 namespace bench {
@@ -407,6 +418,129 @@ private:
     // Last member: jthreads are destroyed (stop + join) before the state they use.
     std::vector<std::jthread> workers_;
 };
+
+// Stage 8: locating what still separates ThreadPool from StopCbPool. After
+// Stage 7 they wait and wake the same way; ThreadPool's submit path still
+// differs in three ways, each a template switch here:
+//
+//   kOutside    the Task is built BEFORE the lock is taken and then moved
+//               into the queue (StopCbPool builds it inside the lock)
+//   kCheck      a stopping_ flag is checked under the lock, throwing
+//               std::runtime_error if set
+//   kOutOfLine  the push is a separate function that the compiler may not
+//               inline, taking the built Task by value, as ThreadPool's
+//               enqueue() in src/thread_pool.cpp (which needs kOutside)
+//
+// The worker loop is StopCbPool's, unchanged. With all three switches on
+// the pool should behave like ThreadPool; if it does not, the gap comes
+// from something else (for example post()'s std::invoke wrapper, or
+// object layout).
+template <bool kOutside, bool kCheck, bool kOutOfLine>
+class StepPool {
+    static_assert(kOutside || !kOutOfLine, "the out-of-line push takes a built Task");
+
+public:
+    explicit StepPool(std::size_t n) {
+        workers_.reserve(n);
+        for (std::size_t i = 0; i < n; ++i)
+            workers_.emplace_back([this](std::stop_token st) { loop(st); });
+    }
+    ~StepPool() {
+        if constexpr (kCheck) {
+            std::lock_guard<std::mutex> lock(m_);
+            stopping_ = true;
+        }
+        for (auto& w : workers_) w.request_stop();
+        for (auto& w : workers_) {
+            if (w.joinable()) w.join();
+        }
+    }
+    StepPool(const StepPool&) = delete;
+    StepPool& operator=(const StepPool&) = delete;
+
+    template <typename F>
+    auto submit(F&& f) -> std::future<std::invoke_result_t<std::decay_t<F>>> {
+        using R = std::invoke_result_t<std::decay_t<F>>;
+        std::packaged_task<R()> pt(std::forward<F>(f));
+        auto fut = pt.get_future();
+        push_task([&] { return Task(std::move(pt)); });
+        return fut;
+    }
+
+    template <typename F>
+    void post(F&& f) {
+        push_task([&] { return Task([fn = std::forward<F>(f)]() mutable noexcept { fn(); }); });
+    }
+
+private:
+    template <typename MakeTask>
+    void push_task(MakeTask&& make) {
+        if constexpr (kOutOfLine) {
+            enqueue(make());
+        } else if constexpr (kOutside) {
+            Task task = make();
+            {
+                std::lock_guard<std::mutex> lock(m_);
+                check_stopping();
+                q_.push(std::move(task));
+            }
+            cv_.notify_one();
+        } else {
+            {
+                std::lock_guard<std::mutex> lock(m_);
+                check_stopping();
+                q_.push(make());
+            }
+            cv_.notify_one();
+        }
+    }
+
+    BENCH_NOINLINE void enqueue(Task task) {
+        {
+            std::lock_guard<std::mutex> lock(m_);
+            check_stopping();
+            q_.push(std::move(task));
+        }
+        cv_.notify_one();
+    }
+
+    void check_stopping() const {
+        if constexpr (kCheck) {
+            if (stopping_) throw std::runtime_error("submit on stopped StepPool");
+        }
+    }
+
+    void loop(std::stop_token st) {
+        // StopCbPool's loop (see there for why the empty critical section).
+        std::stop_callback wake(st, [this] {
+            { std::lock_guard<std::mutex> lock(m_); }
+            cv_.notify_all();
+        });
+        while (true) {
+            Task t;
+            {
+                std::unique_lock<std::mutex> lock(m_);
+                cv_.wait(lock, [&] { return st.stop_requested() || !q_.empty(); });
+                if (q_.empty()) return;
+                t = std::move(q_.front());
+                q_.pop();
+            }
+            t();
+        }
+    }
+
+    std::queue<Task> q_;
+    std::mutex m_;
+    std::condition_variable cv_;
+    bool stopping_ = false;  // guarded by m_; read only when kCheck
+    // Last member: jthreads are destroyed (stop + join) before the state they use.
+    std::vector<std::jthread> workers_;
+};
+
+using OutsidePool = StepPool<true, false, false>;   // StopCbPool + Task built before the lock
+using CheckPool = StepPool<false, true, false>;     // StopCbPool + stopping_ check under the lock
+using CallPool = StepPool<true, false, true>;       // OutsidePool + push through a non-inlined call
+using ReplicaPool = StepPool<true, true, true>;     // all three: ThreadPool's submit path
 
 using AnyCbPool = AnyCvPool<false>;           // StopCbPool with condition_variable_any
 using AnyTokenPool = AnyCvPool<true>;         // ... + stop_token wait, ThreadPool's old mechanism

@@ -209,6 +209,7 @@ wake-up machinery:
 | `AnyCbPool` (AnyCb, Stages 5 and 6) | as SCB | as SCB, but with `condition_variable_any` |
 | `AnyTokenPool` (AnyTok, Stages 5 to 7) | as SCB | `condition_variable_any::wait(lock, stop_token, pred)`, no `stop_callback` of its own: `ThreadPool`'s mechanism before Stage 7 |
 | `AnyTokenGuardPool` (Guard, Stage 6 only) | as SCB | as AnyTok, but the stop-token `wait` is called only when the queue is empty |
+| `OutsidePool`, `CheckPool`, `CallPool`, `ReplicaPool` (Stage 8 only) | as SCB | as SCB; the submit path takes on `ThreadPool`'s remaining differences one at a time: `Task` built before the lock (Outside), `stopping_` check under the lock (Check), push through a non-inlined call (Call, plus Outside), all three (Replica) |
 
 Reading guide (Stages 1 to 6, old `ThreadPool`): if SCB matches CV and
 both differ from TP, the cost is `condition_variable_any`. Skip against SCB isolates the notify call; Spin
@@ -267,8 +268,13 @@ against Skip isolates spinning. How to run: see
     invocations per toolchain (invocations 3 to 5) in a later session,
     from fresh builds of the same library code. One process at a time,
     GCC, Clang, MSVC, three times over, about 21 minutes in all.
+  - **Stage 8, `ThreadPool`'s remaining differences**: `post` throughput
+    at 1, 2, 4 and 24 workers for `StopCbPool`, `ThreadPool` and the four
+    Stage 8 pools. Fresh builds, three invocations per toolchain, one
+    process at a time (GCC, Clang, MSVC, three times over), about 14
+    minutes in all.
 - Raw output of every stage is in [docs/results/](docs/results/), one set
-  of files per stage (`stage1_*` to `stage7_*`); the tables below were
+  of files per stage (`stage1_*` to `stage8_*`); the tables below were
   copied from those files.
 - **Runs that overlapped with another benchmark run.** The timestamps in
   the raw output show two benchmark processes running at the same time on
@@ -710,6 +716,42 @@ On GCC and Clang `ThreadPool` held its level across both sessions; the
 two comparison pools ran faster in the later one. That is why its ratios
 fell between invocation 1 and invocations 3 to 5.
 
+### Results: Stage 8, what still separates `ThreadPool` from `StopCbPool`
+
+After Stage 7 the two wait and wake the same way. Each Stage 8 pool is
+`StopCbPool` with one or more of `ThreadPool`'s remaining differences.
+`post` throughput divided by `StopCbPool`'s in the same run; range over
+the invocations with cv < 5% (count of 3 in brackets):
+
+| Toolchain, workers | Outside | Check | Call | Replica | `ThreadPool` |
+|---|---|---|---|---|---|
+| MSVC, 1 | 0.67–0.77 (3) | 0.99–1.01 (3) | 0.66–0.79 (3) | 0.65–0.79 (3) | 0.64–0.76 (3) |
+| MSVC, 2 | 0.54–0.62 (3) | 0.98–1.00 (3) | 0.54–0.64 (3) | 0.54–0.62 (3) | 0.55–0.60 (3) |
+| MSVC, 4 | 0.41 (3) | 1.00–1.01 (3) | 0.40–0.42 (3) | 0.40–0.42 (3) | 0.40–0.41 (3) |
+| MSVC, 24 | 0.99–1.01 (3) | 1.01–1.02 (3) | 0.99–1.01 (3) | 0.99–1.01 (3) | 0.99–1.01 (3) |
+| Clang, 1 | 0.89–0.92 (3) | 1.02–1.05 (3) | 0.95–0.98 (3) | 0.94–0.97 (3) | 0.97–1.00 (3) |
+| Clang, 2 | 0.89–0.92 (3) | 0.98–1.00 (2) | 0.93 (2) | 0.89–0.96 (3) | 0.94–0.98 (3) |
+| Clang, 4 | 1.16 (1) | – (0) | 1.09 (1) | 1.03 (1) | 1.12 (1) |
+| Clang, 24 | 1.00–1.01 (3) | 1.00–1.01 (3) | 0.99–1.00 (3) | 0.99 (3) | 0.99–1.01 (3) |
+| GCC, 1 | 0.96–1.02 (2) | 0.96–1.04 (3) | 0.88–0.97 (3) | 0.86–0.97 (3) | 0.87–0.95 (2) |
+| GCC, 2 | 0.88–0.95 (2) | 0.97 (1) | 0.92–0.95 (2) | 0.87–0.97 (2) | 0.89 (1) |
+| GCC, 4 | 1.02 (1) | – (0) | 0.95 (1) | 0.96 (1) | – (0) |
+| GCC, 24 | 1.00–1.01 (3) | 0.99–1.01 (3) | 0.98–0.99 (3) | 0.99 (3) | 0.97–1.00 (3) |
+
+`ThreadPool` ÷ `ReplicaPool`: MSVC 0.97 to 1.02 at every worker count
+(all 12 stable); Clang 1.01 to 1.06 at 1 and 2 workers and 1.00 to 1.02
+at 24 (stable); GCC 0.89 to 1.10 at 1 worker (2 stable), 0.98 to 1.01 at
+24.
+
+MSVC `post` throughput, items/s: `StopCbPool` 17.9M to 18.3M at 1 worker
+and 9.5M to 10.7M at 4; `ThreadPool` 11.4M to 13.9M and 3.9M to 4.3M.
+
+On GCC and Clang (MinGW-w64) `BENCH_NOINLINE` was checked in the
+binaries: `enqueue` is a separate function in `CallPool` and
+`ReplicaPool`. The MSVC binary has no symbols, so there it was not
+checked; `ThreadPool`'s own `enqueue` is in another translation unit, so
+the `ThreadPool` column measures a real call regardless.
+
 ### Results: reproducibility of the key comparisons
 
 Futures, tasks per second, every stage side by side. Stage 1 rows had
@@ -883,8 +925,32 @@ cv under 5%.
   and 0.52x and 0.71x against 0.73x and 0.77x at 24 workers (all stable),
   as in Stage 5 (0.33x against 0.39x). Its remaining differences
   (`stopping_` check, `Task` built outside the lock, `post`'s wrapper
-  lambda) are therefore not free on MSVC. Not yet identified; re-measuring
-  after the fix will show whether it remains.
+  lambda) are therefore not free on MSVC. Stage 8 located it at 1 to 4
+  workers (next bullet); the 24-worker part was measured before the
+  switch and not since.
+- **Stage 8: on MSVC, building the `Task` before taking the lock is the
+  whole gap between `ThreadPool` and `StopCbPool` at 1 to 4 workers**
+  (*reproduced*, all 3 invocations stable). `OutsidePool`, which differs
+  from `StopCbPool` only in that, runs at 0.67x to 0.77x at 1 worker,
+  0.54x to 0.62x at 2 and 0.41x at 4; `ThreadPool` runs at 0.64x to 0.76x,
+  0.55x to 0.60x and 0.40x to 0.41x. The `stopping_` check costs nothing
+  (0.98x to 1.02x), nor does the call into another function (`CallPool`
+  matches `OutsidePool`), and `ReplicaPool`, with all three, matches
+  `ThreadPool` (0.97x to 1.02x), so nothing else is left, including
+  `post`'s `std::invoke` wrapper. At 24 workers none of the differences
+  matters (0.99x to 1.02x).
+- **On Clang the same change costs about 10% in `OutsidePool` at 1 and 2
+  workers** (0.89x to 0.92x, all stable), but `ThreadPool` itself is at
+  0.94x to 1.00x there. On GCC no difference stands out beyond the
+  run-to-run spread.
+- **Why building the `Task` outside the lock is slower is not measured.**
+  The two versions run the same instructions; only the heap allocation
+  (and the `Task`'s construction) move from inside the critical section
+  to before it. One guess is that the allocation then runs at the same
+  time as the workers freeing finished `Task`s, and the two contend in
+  the Windows heap; another is that a shorter critical section changes
+  how often workers and the submitting thread hand the mutex back and
+  forth. Neither is tested.
 - **Spinning before sleeping helps at 24 workers on GCC, by an amount
   that varies between stages** (`SpinPool` against `StopCbPool`, stable
   pairs only): GCC 1.11x to 1.14x in Stage 2 and 1.66x to 1.69x in Stage 3
@@ -978,6 +1044,10 @@ cv under 5%.
   compiler.
 - "At least 2x faster at 1 worker on MSVC" (earlier wording): the later
   invocations show 1.4x to 3.3x.
+- "Building the `Task` before taking the lock would favour `ThreadPool`"
+  (Caveats, unmeasured): Stage 8 measured the opposite on MSVC (0.41x to
+  0.77x at 1 to 4 workers) and on Clang in `OutsidePool` (about 0.9x at
+  1 and 2 workers). Withdrawn.
 - "After the switch `ThreadPool` is 1.12x to 1.19x faster than
   `StopCbPool` with `post` at 1 worker on GCC and Clang, plausibly because
   it builds the `Task` before taking the lock" (Stage 7, one stable
@@ -1003,13 +1073,13 @@ cv under 5%.
   checks a `stopping_` flag under the mutex. This is probably negligible
   but has not been measured. The same holds for `post`.
 - `ThreadPool` builds the `Task` (one heap allocation) before taking the
-  mutex; the comparison pools build it inside their critical section, so
-  they hold the lock slightly longer per task. This has been so since the
-  comparison pools were written; it was noticed only while adding `post`
-  and has not been measured. It would favour `ThreadPool`, which makes the
-  MSVC finding against `ThreadPool` conservative. The comparison pools'
-  `post` does the same as their `submit`, so within each pool `post` and
-  `submit` differ only in the future.
+  mutex; the comparison pools build it inside their critical section.
+  This has been so since the comparison pools were written. Stage 8
+  measured it: on MSVC it makes `ThreadPool` 0.41x to 0.77x of
+  `StopCbPool` at 1 to 4 workers, so every comparison of `ThreadPool`
+  with a comparison pool at those worker counts on MSVC includes this
+  cost. The comparison pools' `post` does the same as their `submit`, so
+  within each pool `post` and `submit` differ only in the future.
 - 24 workers plus the submitting thread means 25 application threads
   competing for 24 logical CPUs. The actual degree of oversubscription
   depends on how many workers are runnable versus sleeping.
@@ -1039,11 +1109,15 @@ cv under 5%.
 
 ### Next experiments
 
-- Find what makes `ThreadPool` slower than `StopCbPool` on MSVC at 1 to
-  4 workers with `post` (0.69x to 0.77x at 1 worker, 0.41x to 0.42x at 4
-  workers after the switch). The two now differ only in the `stopping_`
-  check, building the `Task` outside the lock, and `post`'s wrapper
-  lambda; a variant per difference would locate it.
+- Build the `Task` inside the lock in `ThreadPool` (Stage 8 located the
+  MSVC gap there). `enqueue` lives in the `.cpp` file and takes a built
+  `Task`, so this means locking in the header templates, or passing
+  `enqueue` something that builds the `Task` under the lock. Then measure
+  against `StopCbPool` as in Stage 8.
+- Find out why building the `Task` outside the lock is slower on MSVC. A
+  small-buffer `Task` (no heap allocation for small callables) would
+  test the heap-contention guess: if the gap disappears with no
+  allocation, the allocation's timing is the cause.
 - Batched submit (one lock and one wake-up per batch), measured against
   `post`: at 16 to 24 workers removing the future changed nothing on GCC
   and Clang, which leaves the mutex and the wake-up.
@@ -1083,6 +1157,9 @@ cv under 5%.
       `condition_variable`: 1.5x to 2.4x with `post` at 1 worker on every
       toolchain, 1.3x to 1.7x on MSVC at 24 workers (Stage 7, reproduced
       in five invocations)
+- [x] Locate the remaining MSVC gap: building the `Task` before taking
+      the lock, 0.41x to 0.77x of `StopCbPool` at 1 to 4 workers (Stage 8)
+- [ ] Build the `Task` inside the lock in `ThreadPool`
 - [ ] Small-buffer storage in `Task`
 - [ ] Per-worker deques with work stealing (Chase-Lev), benchmarked on
       recursive fork-join workloads

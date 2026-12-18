@@ -65,7 +65,7 @@ Tests are built by default (`-DTHREAD_POOL_BUILD_TESTS=OFF` to skip).
 |---|---|---|
 | `thread_pool_test` | `ThreadPool`: results, exceptions, move-only arguments, `post` (all tasks run, arguments and move-only callables, FIFO order with one worker, rejected after shutdown), concurrent submitters, drain on shutdown, submit after shutdown, plus the same stress loops as `baseline_pool_test` (repeated construct/destroy, 5000 round trips, bursts with pauses; ctest enforces a 120 s timeout) | always (unless tests are off) |
 | `post_terminate_test` | `ThreadPool::post`: an exception escaping a posted task calls `std::terminate`. Runs in its own process; the test's terminate handler exits with 0, so reaching the end of `main` (after 10 s) is the failure | always (unless tests are off) |
-| `baseline_pool_test` | `CvPool`, `StopCbPool`, `SkipNotifyPool` and `SpinPool`, the benchmark comparison pools: results, drain on destruction, repeated immediate construct/destroy, 5000 submit-and-wait round trips, and bursts with pauses (a lost wakeup or a skipped needed notify hangs; ctest enforces a 120 s timeout) | only with `-DTHREAD_POOL_BUILD_BENCHMARKS=ON` |
+| `baseline_pool_test` | Every benchmark comparison pool (`CvPool`, `StopCbPool`, `SkipNotifyPool`, `SpinPool`, the `AnyCvPool` variants of Stages 5 and 6 and the `StepPool` variants of Stage 8): results, drain on destruction, repeated immediate construct/destroy, 5000 submit-and-wait round trips, and bursts with pauses (a lost wakeup or a skipped needed notify hangs; ctest enforces a 120 s timeout) | only with `-DTHREAD_POOL_BUILD_BENCHMARKS=ON` |
 
 ```powershell
 # Ninja builds (GCC / Clang)
@@ -209,6 +209,7 @@ futures, and differ only in thread and wake-up machinery:
 | `bench::AnyCbPool` | as `StopCbPool` | as `StopCbPool`, but with `condition_variable_any` (only `BM_Throughput_Post`) |
 | `bench::AnyTokenPool` | as `StopCbPool` | `condition_variable_any::wait(lock, stop_token, pred)` and no `stop_callback` of its own, as `ThreadPool` before Stage 7 (`BM_Throughput_Post` and `BM_Throughput_Counter`) |
 | `bench::AnyTokenGuardPool` | as `StopCbPool` | as `AnyTokenPool`, but the stop-token `wait` is called only when the queue is empty (only `BM_Throughput_Post`) |
+| `bench::OutsidePool`, `CheckPool`, `CallPool`, `ReplicaPool` | as `StopCbPool` | as `StopCbPool`; the submit path adds `ThreadPool`'s remaining differences one at a time: `Task` built before the lock, `stopping_` check, non-inlined push (`BENCH_NOINLINE`), and all three (only `BM_Throughput_Post`) |
 
 How to read a comparison:
 

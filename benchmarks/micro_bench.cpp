@@ -192,6 +192,10 @@ using bench::SpinPool;
 using bench::AnyCbPool;
 using bench::AnyTokenPool;
 using bench::AnyTokenGuardPool;
+using bench::OutsidePool;
+using bench::CheckPool;
+using bench::CallPool;
+using bench::ReplicaPool;
 using Cv = std::condition_variable;
 using CvAny = std::condition_variable_any;
 
@@ -228,5 +232,10 @@ BENCHMARK(BM_Wait_Ready_Token)->UseRealTime();
 BENCHMARK_TEMPLATE(BM_Throughput_Post, AnyTokenGuardPool)->Apply(ThreadArgs)->UseRealTime();
 // Stage 7: the old ThreadPool mechanism as a same-run reference for submit.
 BENCHMARK_TEMPLATE(BM_Throughput_Counter, AnyTokenPool)->Apply(ThreadArgs)->UseRealTime();
+// Stage 8: ThreadPool's remaining differences from StopCbPool (see StepPool).
+BENCHMARK_TEMPLATE(BM_Throughput_Post, OutsidePool)->Apply(ThreadArgs)->UseRealTime();
+BENCHMARK_TEMPLATE(BM_Throughput_Post, CheckPool)->Apply(ThreadArgs)->UseRealTime();
+BENCHMARK_TEMPLATE(BM_Throughput_Post, CallPool)->Apply(ThreadArgs)->UseRealTime();
+BENCHMARK_TEMPLATE(BM_Throughput_Post, ReplicaPool)->Apply(ThreadArgs)->UseRealTime();
 
 BENCHMARK_MAIN();
