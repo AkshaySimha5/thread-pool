@@ -24,9 +24,9 @@
 //
 // These pools are benchmark baselines, not production code: they do not
 // reject submit() or post() after shutdown, which the benchmarks never do.
-// Note: their submit()/post() build the Task INSIDE the critical section,
-// while ThreadPool builds it before taking the lock (kept as it was, so
-// results stay comparable with earlier stages; see the README caveats).
+// Note: their submit()/post() build the Task INSIDE the critical section.
+// ThreadPool built it before taking the lock until Stage 9 (ReplicaPool
+// below keeps that version); since then it builds it under the lock too.
 #include <atomic>
 #include <condition_variable>
 #include <cstddef>
@@ -429,12 +429,13 @@ private:
 //               std::runtime_error if set
 //   kOutOfLine  the push is a separate function that the compiler may not
 //               inline, taking the built Task by value, as ThreadPool's
-//               enqueue() in src/thread_pool.cpp (which needs kOutside)
+//               enqueue() in src/thread_pool.cpp did before Stage 9
+//               (which needs kOutside)
 //
 // The worker loop is StopCbPool's, unchanged. With all three switches on
-// the pool should behave like ThreadPool; if it does not, the gap comes
-// from something else (for example post()'s std::invoke wrapper, or
-// object layout).
+// the pool should behave like ThreadPool before Stage 9; if it does not,
+// the gap comes from something else (for example post()'s std::invoke
+// wrapper, or object layout).
 template <bool kOutside, bool kCheck, bool kOutOfLine>
 class StepPool {
     static_assert(kOutside || !kOutOfLine, "the out-of-line push takes a built Task");
@@ -540,7 +541,7 @@ private:
 using OutsidePool = StepPool<true, false, false>;   // StopCbPool + Task built before the lock
 using CheckPool = StepPool<false, true, false>;     // StopCbPool + stopping_ check under the lock
 using CallPool = StepPool<true, false, true>;       // OutsidePool + push through a non-inlined call
-using ReplicaPool = StepPool<true, true, true>;     // all three: ThreadPool's submit path
+using ReplicaPool = StepPool<true, true, true>;     // all three: ThreadPool's submit path before Stage 9
 
 using AnyCbPool = AnyCvPool<false>;           // StopCbPool with condition_variable_any
 using AnyTokenPool = AnyCvPool<true>;         // ... + stop_token wait, ThreadPool's old mechanism

@@ -237,5 +237,8 @@ BENCHMARK_TEMPLATE(BM_Throughput_Post, OutsidePool)->Apply(ThreadArgs)->UseRealT
 BENCHMARK_TEMPLATE(BM_Throughput_Post, CheckPool)->Apply(ThreadArgs)->UseRealTime();
 BENCHMARK_TEMPLATE(BM_Throughput_Post, CallPool)->Apply(ThreadArgs)->UseRealTime();
 BENCHMARK_TEMPLATE(BM_Throughput_Post, ReplicaPool)->Apply(ThreadArgs)->UseRealTime();
+// Stage 9: ReplicaPool (ThreadPool's submit path before Stage 9) as a
+// same-run reference for submit.
+BENCHMARK_TEMPLATE(BM_Throughput_Counter, ReplicaPool)->Apply(ThreadArgs)->UseRealTime();
 
 BENCHMARK_MAIN();

@@ -38,17 +38,6 @@ void ThreadPool::shutdown() {
     }
 }
 
-void ThreadPool::enqueue(detail::Task task) {
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (stopping_) {
-            throw std::runtime_error("submit on stopped ThreadPool");
-        }
-        tasks_.push(std::move(task));
-    }
-    condition_.notify_one();
-}
-
 void ThreadPool::worker_loop(std::stop_token st) {
     // A plain condition_variable cannot observe a stop_token, so this worker
     // wakes the sleepers itself when stop is requested. It is registered once

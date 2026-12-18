@@ -6,6 +6,7 @@
 #include <future>
 #include <mutex>
 #include <queue>
+#include <stdexcept>
 #include <stop_token>
 #include <thread>
 #include <type_traits>
@@ -80,7 +81,7 @@ public:
             });
 
         std::future<R> result = pt.get_future();
-        enqueue(detail::Task(std::move(pt)));  // packaged_task is move-only: fine for Task
+        enqueue(std::move(pt));  // packaged_task is move-only: fine for Task
         return result;
     }
 
@@ -100,15 +101,35 @@ public:
     template <typename F, typename... Args>
         requires std::invocable<std::decay_t<F>, std::decay_t<Args>...>
     void post(F&& f, Args&&... args) {
-        enqueue(detail::Task(
-            [fn = std::forward<F>(f),
-             ... captured = std::forward<Args>(args)]() mutable noexcept {
-                std::invoke(std::move(fn), std::move(captured)...);
-            }));
+        enqueue([fn = std::forward<F>(f),
+                 ... captured = std::forward<Args>(args)]() mutable noexcept {
+            std::invoke(std::move(fn), std::move(captured)...);
+        });
     }
 
 private:
-    void enqueue(detail::Task task);
+    /**
+     * Queue a callable and wake one worker. The callable (with its
+     * arguments) is already built, outside the lock, so copying the
+     * caller's arguments never extends the critical section. Only the
+     * Task, i.e. its heap allocation and a move of the callable into it,
+     * is built under the lock: building it before taking the lock made
+     * ThreadPool 0.41x to 0.77x of StopCbPool on MSVC at 1 to 4 workers
+     * (README, Stage 8). A header template for that reason; the rest of
+     * the pool lives in src/thread_pool.cpp.
+     */
+    template <typename Fn>
+    void enqueue(Fn&& fn) {
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (stopping_) {
+                throw std::runtime_error("submit on stopped ThreadPool");
+            }
+            tasks_.emplace(std::forward<Fn>(fn));
+        }
+        condition_.notify_one();
+    }
+
     void worker_loop(std::stop_token st);
 
     std::queue<detail::Task> tasks_;

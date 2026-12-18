@@ -201,7 +201,7 @@ futures, and differ only in thread and wake-up machinery:
 
 | Pool | Threads | Wake-up |
 |---|---|---|
-| `thread_pool::ThreadPool` | `std::jthread` | `condition_variable` + `stop_callback`, as `StopCbPool` (until Stage 7: `condition_variable_any` with a stop token, now `AnyTokenPool`) |
+| `thread_pool::ThreadPool` | `std::jthread` | `condition_variable` + `stop_callback`, as `StopCbPool` (until Stage 7: `condition_variable_any` with a stop token, now `AnyTokenPool`; until Stage 9 the `Task` was built before the lock, now `ReplicaPool`) |
 | `bench::CvPool` | `std::thread` | `condition_variable` + `bool` flag |
 | `bench::StopCbPool` | `std::jthread` | `condition_variable` + `stop_callback` |
 | `bench::SkipNotifyPool` | as `StopCbPool` | as `StopCbPool`, but `submit` notifies only if a worker is registered as sleeping |
@@ -209,7 +209,7 @@ futures, and differ only in thread and wake-up machinery:
 | `bench::AnyCbPool` | as `StopCbPool` | as `StopCbPool`, but with `condition_variable_any` (only `BM_Throughput_Post`) |
 | `bench::AnyTokenPool` | as `StopCbPool` | `condition_variable_any::wait(lock, stop_token, pred)` and no `stop_callback` of its own, as `ThreadPool` before Stage 7 (`BM_Throughput_Post` and `BM_Throughput_Counter`) |
 | `bench::AnyTokenGuardPool` | as `StopCbPool` | as `AnyTokenPool`, but the stop-token `wait` is called only when the queue is empty (only `BM_Throughput_Post`) |
-| `bench::OutsidePool`, `CheckPool`, `CallPool`, `ReplicaPool` | as `StopCbPool` | as `StopCbPool`; the submit path adds `ThreadPool`'s remaining differences one at a time: `Task` built before the lock, `stopping_` check, non-inlined push (`BENCH_NOINLINE`), and all three (only `BM_Throughput_Post`) |
+| `bench::OutsidePool`, `CheckPool`, `CallPool`, `ReplicaPool` | as `StopCbPool` | as `StopCbPool`; the submit path adds `ThreadPool`'s remaining differences one at a time: `Task` built before the lock, `stopping_` check, non-inlined push (`BENCH_NOINLINE`), and all three (`BM_Throughput_Post`; `ReplicaPool` also `BM_Throughput_Counter`, as the same-run reference for `ThreadPool` before Stage 9) |
 
 How to read a comparison:
 

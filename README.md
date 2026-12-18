@@ -182,6 +182,14 @@ What this does and does not show:
   detect it in plain runs). ThreadSanitizer in CI reports no race in the
   current version, which reads the count under the lock; the
   outside-the-lock variant has not been written or tested.
+- **The `Task` is built under the queue mutex** (since Stage 9). The
+  callable and its arguments are copied or moved into a closure before
+  the lock is taken, so a large argument does not lengthen the critical
+  section; only the `Task` (its heap allocation and a move of the
+  closure) is built inside it. Building the whole `Task` before the lock
+  made `ThreadPool` up to 2.6x slower with `post` on MSVC at 1 to 4
+  workers (Stages 8 and 9). `enqueue` is therefore a template in the
+  header; the rest of the pool is in `src/thread_pool.cpp`.
 - **Cost per task** with `submit` is at least two heap allocations (the
   `packaged_task` shared state and the `Task` model) plus one virtual
   call, by construction; with `post` it is one allocation (the `Task`
@@ -201,7 +209,7 @@ wake-up machinery:
 
 | Pool | Threads | Wake-up |
 |---|---|---|
-| `ThreadPool` (TP) | `std::jthread` | since Stage 7 as SCB; Stages 1 to 6 measured the old design, `condition_variable_any` with a stop token (now `AnyTokenPool`) |
+| `ThreadPool` (TP) | `std::jthread` | since Stage 7 as SCB; Stages 1 to 6 measured the old design, `condition_variable_any` with a stop token (now `AnyTokenPool`). Until Stage 9 it built the `Task` before taking the lock (as `ReplicaPool`) |
 | `CvPool` (CV) | `std::thread` | `condition_variable` + `bool` stop flag |
 | `StopCbPool` (SCB) | `std::jthread` | `condition_variable` + `stop_callback` |
 | `SkipNotifyPool` (Skip) | as SCB | as SCB, but `submit` notifies only if a worker is registered as sleeping |
@@ -273,8 +281,14 @@ against Skip isolates spinning. How to run: see
     Stage 8 pools. Fresh builds, three invocations per toolchain, one
     process at a time (GCC, Clang, MSVC, three times over), about 14
     minutes in all.
+  - **Stage 9, `ThreadPool` with the `Task` built under the lock**: `post`
+    and `submit` (`BM_Throughput_Counter`) throughput at 1, 2, 4 and 24
+    workers for the new `ThreadPool`, `StopCbPool` and `ReplicaPool`
+    (`ThreadPool`'s submit path before Stage 9, the same-run reference
+    for the old version). Same procedure as Stage 8, about 14 minutes in
+    all.
 - Raw output of every stage is in [docs/results/](docs/results/), one set
-  of files per stage (`stage1_*` to `stage8_*`); the tables below were
+  of files per stage (`stage1_*` to `stage9_*`); the tables below were
   copied from those files.
 - **Runs that overlapped with another benchmark run.** The timestamps in
   the raw output show two benchmark processes running at the same time on
@@ -749,8 +763,35 @@ and 9.5M to 10.7M at 4; `ThreadPool` 11.4M to 13.9M and 3.9M to 4.3M.
 On GCC and Clang (MinGW-w64) `BENCH_NOINLINE` was checked in the
 binaries: `enqueue` is a separate function in `CallPool` and
 `ReplicaPool`. The MSVC binary has no symbols, so there it was not
-checked; `ThreadPool`'s own `enqueue` is in another translation unit, so
-the `ThreadPool` column measures a real call regardless.
+checked; `ThreadPool`'s own `enqueue` was in another translation unit
+then, so the `ThreadPool` column measures a real call regardless.
+
+### Results: Stage 9, `ThreadPool` with the `Task` built under the lock
+
+`ThreadPool` now copies the callable and its arguments before taking the
+lock and builds the `Task` (its heap allocation) under it, as
+`StopCbPool` does. Range over the invocations with cv < 5% (count of 3
+in brackets):
+
+| Toolchain, workers | `post`: new TP ÷ old (Replica) | `post`: new TP ÷ SCB | `submit`: new TP ÷ old (Replica) | `submit`: new TP ÷ SCB |
+|---|---|---|---|---|
+| MSVC, 1 | 1.40–1.50 (3) | 0.99–1.01 (2) | – (0; 1.01 to 1.05 ⚠) | – (0; 0.90 to 0.91 ⚠) |
+| MSVC, 2 | 1.80–1.87 (3) | 1.00–1.05 (3) | 1.32–1.35 (3) | 0.97–0.98 (3) |
+| MSVC, 4 | 2.44–2.65 (3) | 1.00–1.03 (3) | 1.24–1.27 (3) | 0.94–0.99 (3) |
+| MSVC, 24 | 1.00–1.02 (3) | 1.00–1.01 (3) | 0.98–1.00 (3) | 0.98–1.01 (3) |
+| GCC, 1 | 1.10–1.14 (3) | 0.99–1.02 (3) | 0.91–0.94 (3) | 1.00 (3) |
+| GCC, 2 | 1.13–1.16 (2) | 1.06 (1) | 0.84–0.91 (3) | 0.96–0.98 (3) |
+| GCC, 24 | 1.01–1.02 (3) | 1.00–1.02 (3) | 0.99–1.00 (3) | 0.98–1.00 (3) |
+| Clang, 1 | 1.03–1.06 (3) | 1.02–1.06 (3) | 0.86–0.89 (3) | 0.98–1.00 (3) |
+| Clang, 2 | 1.00–1.02 (2) | 0.97–1.03 (2) | 0.82–0.91 (2) | 0.92–1.00 (3) |
+| Clang, 24 | 0.99–1.02 (3) | 0.99–1.01 (3) | 0.99–1.00 (3) | 0.99–1.00 (3) |
+
+At 4 workers GCC and Clang rows are ⚠ in every invocation except one
+(`post`, Clang, new ÷ old 1.04), so they are left out.
+
+MSVC `post` throughput, items/s: the new `ThreadPool` 17.9M to 18.3M at 1
+worker and 9.7M to 10.0M at 4, against `ReplicaPool` 12.2M to 13.0M and
+3.7M to 4.0M, and `StopCbPool` 16.6M to 18.1M and 9.7M to 9.8M.
 
 ### Results: reproducibility of the key comparisons
 
@@ -943,6 +984,23 @@ cv under 5%.
   workers** (0.89x to 0.92x, all stable), but `ThreadPool` itself is at
   0.94x to 1.00x there. On GCC no difference stands out beyond the
   run-to-run spread.
+- **Stage 9: with the `Task` built under the lock, `ThreadPool` matches
+  `StopCbPool` on every toolchain** (*reproduced*: 0.92x to 1.06x on
+  every stable row, `post` and `submit`, 1 to 24 workers). On MSVC with
+  `post` this makes it 1.40x to 1.50x faster than before at 1 worker,
+  1.80x to 1.87x at 2 and 2.44x to 2.65x at 4 (all stable); with `submit`
+  1.32x to 1.35x at 2 workers and 1.24x to 1.27x at 4. GCC `post` gains
+  1.10x to 1.16x at 1 and 2 workers. Nothing changes at 24 workers.
+- **The fix costs `submit` about 10% on GCC and Clang at 1 and 2
+  workers** (*reproduced*: new ÷ old 0.82x to 0.94x, all stable rows).
+  There `ReplicaPool`, which builds the `Task` before the lock, was 1.06x
+  to 1.16x faster than `StopCbPool`, so for `submit` the old order was
+  the better one on libstdc++; the Stage 7 observation that `ThreadPool`
+  beat `StopCbPool` with `submit` at 1 worker (1.08x to 1.15x) came from
+  this. With `post` the new order is as fast or faster on every
+  toolchain. The fix was kept because its gains (up to 2.6x) are much
+  larger than this cost; building the `Task` outside the lock for
+  `submit` only, on libstdc++, would recover it but is not done.
 - **Why building the `Task` outside the lock is slower is not measured.**
   The two versions run the same instructions; only the heap allocation
   (and the `Task`'s construction) move from inside the critical section
@@ -1072,13 +1130,13 @@ cv under 5%.
   it wraps the callable in one more lambda (for argument binding) and
   checks a `stopping_` flag under the mutex. This is probably negligible
   but has not been measured. The same holds for `post`.
-- `ThreadPool` builds the `Task` (one heap allocation) before taking the
-  mutex; the comparison pools build it inside their critical section.
-  This has been so since the comparison pools were written. Stage 8
-  measured it: on MSVC it makes `ThreadPool` 0.41x to 0.77x of
-  `StopCbPool` at 1 to 4 workers, so every comparison of `ThreadPool`
-  with a comparison pool at those worker counts on MSVC includes this
-  cost. The comparison pools' `post` does the same as their `submit`, so
+- Until Stage 9 `ThreadPool` built the `Task` (one heap allocation)
+  before taking the mutex; the comparison pools build it inside their
+  critical section. Stage 8 measured it: on MSVC it made `ThreadPool`
+  0.41x to 0.77x of `StopCbPool` at 1 to 4 workers, so every comparison
+  of `ThreadPool` with a comparison pool at those worker counts on MSVC
+  in Stages 1 to 8 includes this cost. Since Stage 9 `ThreadPool` builds
+  it under the lock too. The comparison pools' `post` does the same as their `submit`, so
   within each pool `post` and `submit` differ only in the future.
 - 24 workers plus the submitting thread means 25 application threads
   competing for 24 logical CPUs. The actual degree of oversubscription
@@ -1109,14 +1167,10 @@ cv under 5%.
 
 ### Next experiments
 
-- Build the `Task` inside the lock in `ThreadPool` (Stage 8 located the
-  MSVC gap there). `enqueue` lives in the `.cpp` file and takes a built
-  `Task`, so this means locking in the header templates, or passing
-  `enqueue` something that builds the `Task` under the lock. Then measure
-  against `StopCbPool` as in Stage 8.
-- Find out why building the `Task` outside the lock is slower on MSVC. A
+- Find out why building the `Task` outside the lock is slower on MSVC
+  (and with `post` on GCC), but faster with `submit` on GCC and Clang. A
   small-buffer `Task` (no heap allocation for small callables) would
-  test the heap-contention guess: if the gap disappears with no
+  test the heap-contention guess: if the difference disappears with no
   allocation, the allocation's timing is the cause.
 - Batched submit (one lock and one wake-up per batch), measured against
   `post`: at 16 to 24 workers removing the future changed nothing on GCC
@@ -1159,7 +1213,10 @@ cv under 5%.
       in five invocations)
 - [x] Locate the remaining MSVC gap: building the `Task` before taking
       the lock, 0.41x to 0.77x of `StopCbPool` at 1 to 4 workers (Stage 8)
-- [ ] Build the `Task` inside the lock in `ThreadPool`
+- [x] Build the `Task` inside the lock in `ThreadPool`: matches
+      `StopCbPool` on every toolchain; MSVC `post` 1.4x to 2.6x faster at
+      1 to 4 workers, `submit` about 10% slower on GCC and Clang at 1 and
+      2 workers (Stage 9)
 - [ ] Small-buffer storage in `Task`
 - [ ] Per-worker deques with work stealing (Chase-Lev), benchmarked on
       recursive fork-join workloads
