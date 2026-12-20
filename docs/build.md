@@ -240,6 +240,7 @@ futures, and differ only in thread and wake-up machinery:
 | `bench::AnyCbPool` | as `StopCbPool` | as `StopCbPool`, but with `condition_variable_any` (only `BM_Throughput_Post`) |
 | `bench::AnyTokenPool` | as `StopCbPool` | `condition_variable_any::wait(lock, stop_token, pred)` and no `stop_callback` of its own, as `ThreadPool` before Stage 7 (`BM_Throughput_Post` and `BM_Throughput_Counter`) |
 | `bench::AnyTokenGuardPool` | as `StopCbPool` | as `AnyTokenPool`, but the stop-token `wait` is called only when the queue is empty (only `BM_Throughput_Post`) |
+| `bench::RingPool`, `HeapRingPool` | as `StopCbPool` | `StopCbPool` and `HeapTaskPool` with `bench::RingQueue` (`benchmarks/ring_queue.hpp`), a growable ring buffer, in place of `std::queue` (Stage 12) |
 | `bench::HeapTaskPool`, `HeapOutsidePool` | as `StopCbPool` | `StopCbPool` and `OutsidePool` with `bench::HeapTask`, the heap-only `Task` of Stages 1 to 9 (`benchmarks/heap_task.hpp`); `HeapTaskPool` also `BM_Throughput_Counter` |
 | `bench::OutsidePool`, `CheckPool`, `CallPool`, `ReplicaPool` | as `StopCbPool` | as `StopCbPool`; the submit path adds `ThreadPool`'s remaining differences one at a time: `Task` built before the lock, `stopping_` check, non-inlined push (`BENCH_NOINLINE`), and all three (`BM_Throughput_Post`; `ReplicaPool` also `BM_Throughput_Counter`, as the same-run reference for `ThreadPool` before Stage 9) |
 

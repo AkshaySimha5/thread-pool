@@ -80,7 +80,45 @@ void check_pool(const char* name) {
     std::cout << name << ": ok\n";
 }
 
+// RingQueue directly: FIFO order across wrap-around and growth, and every
+// element destroyed exactly once (popped or left in the queue).
+struct Counted {
+    static inline int alive = 0;
+    int v;
+    explicit Counted(int x) : v(x) { ++alive; }
+    Counted(Counted&& o) noexcept : v(o.v) { ++alive; }
+    Counted(const Counted&) = delete;
+    Counted& operator=(const Counted&) = delete;
+    ~Counted() { --alive; }
+};
+
+void check_ring_queue() {
+    {
+        bench::RingQueue<Counted> q;
+        CHECK(q.empty());
+        int next_in = 0, next_out = 0;
+        // Push and pop unevenly so head moves around the ring and the queue
+        // grows while its contents wrap past the end of the array.
+        for (int round = 0; round < 50; ++round) {
+            for (int i = 0; i < 37 + round * 3; ++i) q.push(Counted(next_in++));
+            for (int i = 0; i < 29 + round * 2; ++i) {
+                CHECK(!q.empty());
+                CHECK(q.front().v == next_out);
+                ++next_out;
+                q.pop();
+            }
+            CHECK(static_cast<int>(q.size()) == next_in - next_out);
+            CHECK(Counted::alive == next_in - next_out);
+        }
+        CHECK(q.capacity() >= q.size());
+        CHECK((q.capacity() & (q.capacity() - 1)) == 0);
+    }
+    CHECK(Counted::alive == 0);  // the destructor destroyed what was left
+    std::cout << "RingQueue: ok\n";
+}
+
 int main() {
+    check_ring_queue();
     check_pool<bench::CvPool>("CvPool");
     check_pool<bench::StopCbPool>("StopCbPool");
     check_pool<bench::SkipNotifyPool>("SkipNotifyPool");
@@ -94,5 +132,7 @@ int main() {
     check_pool<bench::ReplicaPool>("ReplicaPool");
     check_pool<bench::HeapTaskPool>("HeapTaskPool");
     check_pool<bench::HeapOutsidePool>("HeapOutsidePool");
+    check_pool<bench::RingPool>("RingPool");
+    check_pool<bench::HeapRingPool>("HeapRingPool");
     std::cout << "all baseline tests passed\n";
 }

@@ -75,6 +75,8 @@ benchmarks/
     heap_task.hpp          the heap-only Task of Stages 1 to 9, for
                            comparison
     pinning.hpp            optional thread pinning (BENCH_PIN, Windows)
+    ring_queue.hpp         RingQueue, a growable ring buffer that never
+                           frees, for the queue comparison of Stage 12
 docs/build.md              build, test, sanitizer and benchmark commands
 docs/ci.md                 GitHub Actions: what runs, how to watch, trigger
                            and read a run
@@ -131,10 +133,11 @@ the option is ignored. Sanitizers therefore run on Linux in CI.
 A GitHub Actions workflow ([docs/ci.md](docs/ci.md)) builds and runs
 `ctest` (`task_test`, `thread_pool_test`, `post_terminate_test`,
 `baseline_pool_test`)
-on every push to `main`. Run #12 (commit `2ad39ed`, the first with the
-small-buffer `Task` of Stage 10 and `task_test`) passed all 11 jobs.
-Earlier milestones: run #10 (commit `9420db8`), `Task` built under the
-lock (Stage 9); run #6 (commit `8b9b0a4`), the `stop_callback` design of
+on every push to `main`. Run #14 (commit `2f696d1`, the first with the
+benchmark thread pinning of Stage 11, `benchmarks/pinning.hpp`) passed
+all 11 jobs. Earlier milestones: run #12 (commit `2ad39ed`), the
+small-buffer `Task` of Stage 10 and `task_test`; run #10 (commit
+`9420db8`), `Task` built under the lock (Stage 9); run #6 (commit `8b9b0a4`), the `stop_callback` design of
 Stage 7; the first passing run, #2 (commit `9e5c405`), the earlier
 `condition_variable_any` design:
 
@@ -322,8 +325,14 @@ against Skip isolates spinning. How to run: see
     workers on the other. One logical processor per core, so no two pinned
     threads share a core. Three invocations per toolchain, layout order
     rotated between invocations, one process at a time, about 17 minutes.
+  - **Stage 12, the queue**: `post` throughput at 1, 2 and 4 workers for
+    `StopCbPool` and `HeapTaskPool` (both `std::queue`, that is
+    `std::deque`) and `RingPool` and `HeapRingPool` (the same pools with
+    `RingQueue`), pinned `same` and `cross`. Three invocations per
+    toolchain, layout order alternated, one process at a time, about 15
+    minutes.
 - Raw output of every stage is in [docs/results/](docs/results/), one set
-  of files per stage (`stage1_*` to `stage11_*`); the tables below were
+  of files per stage (`stage1_*` to `stage12_*`); the tables below were
   copied from those files.
 - **Runs that overlapped with another benchmark run.** The timestamps in
   the raw output show two benchmark processes running at the same time on
@@ -949,6 +958,42 @@ GCC `StopCbPool` 11.7M to 12.0M against 9.0M; Clang 11.6M against 9.0M
 to 9.1M. On MSVC the two are close (all invocations: 23.7M to 27.9M
 unpinned, 24.8M to 25.3M pinned).
 
+### Results: Stage 12, the queue
+
+`RingPool` and `HeapRingPool` are `StopCbPool` and `HeapTaskPool` with
+`RingQueue` in place of `std::queue`: one circular array that doubles
+when full and never shrinks, so once grown it allocates nothing.
+`std::deque` allocates and frees blocks as the queue fills and empties.
+
+**Small-buffer ÷ heap-only `Task`, with each queue** (range over the
+invocations where both rows have cv < 5%, count of 3 in brackets):
+
+| Toolchain, workers, layout | deque: `StopCbPool` ÷ `HeapTaskPool` | ring: `RingPool` ÷ `HeapRingPool` |
+|---|---|---|
+| GCC, 2, cross | 0.80 (1) | 0.70–0.75 (2) |
+| Clang, 2, cross | 0.79–0.91 (3) | 0.95 (1; 0.91 and 0.99 ⚠) |
+| MSVC, 4, same | 0.79–1.11 (3) | 0.85–0.94 (3) |
+| GCC, 1 / 2 / 4, same | 1.26–1.55 / 1.05–1.14 / 1.05–1.14 | 1.49–1.58 / 1.16–1.30 / 1.20–1.33 |
+| Clang, 1 / 2 / 4, same | 1.41–1.50 / 1.04 / 1.08 | 1.62–1.75 / 1.19–1.22 / 1.12–1.28 |
+| MSVC, 1 / 2, same | 1.27–1.53 / 1.10–1.44 | 1.36–1.46 / 1.22–1.27 |
+
+**Ring ÷ deque, same `Task`**, pinned to one group:
+
+| Toolchain | small-buffer `Task` (`RingPool` ÷ `StopCbPool`), 1 / 2 / 4 workers | heap-only `Task` (`HeapRingPool` ÷ `HeapTaskPool`), 1 / 2 / 4 workers |
+|---|---|---|
+| GCC | 1.12–1.17 (2) / 1.05–1.13 (2) / 1.13–1.20 (3) | 0.93–1.22 (3) / 0.97–1.03 (3) / 0.99–1.07 (3) |
+| Clang | 1.11 (1) / 1.07–1.14 (2) / 1.14 (2) | 0.92–1.02 (3) / 0.98–1.01 (2) / 0.95–1.06 (3) |
+| MSVC | 0.93–1.08 (3) / 0.85–1.13 (3) / 0.80–1.09 (3) | 1.00–1.01 (3) / 0.97–1.02 (3) / 0.95–1.01 (3) |
+
+Across groups at 1 worker, ring ÷ deque on MSVC: small-buffer 1.47–1.57
+(2), heap-only 1.24–1.33 (3); on Clang small-buffer 1.22–1.30 (2).
+
+On MSVC, `StopCbPool` (pinned, one group) ran at two levels in different
+invocations, each stable within its invocation: 2 workers 14.6M against
+20.2M items/s, 4 workers 7.7M against 10.9M to 11.7M. `RingPool` stayed
+at 16.5M to 17.4M and 8.4M to 9.3M. The wide MSVC ranges above come from
+that.
+
 ### Results: reproducibility of the key comparisons
 
 Futures, tasks per second, every stage side by side. Stage 1 rows had
@@ -1191,11 +1236,25 @@ cv under 5%.
   `ThreadPool` on GCC and `StopCbPool` on Clang, 1 for the other pool).
   That explains the unstable, mostly lower Stage 10 rows at 2 workers.
   On MSVC it gains at 2 workers in both layouts (1.14x to 1.26x).
-- **On MSVC at 4 workers within one group, the small-buffer `Task` is
-  slower** (*reproduced*: `StopCbPool` 0.81x to 0.82x and `ThreadPool`
-  0.82x to 0.84x of `HeapTaskPool`, all 3 invocations stable). Across
-  groups the same direction, all ⚠ (0.50x to 0.70x). The cause is not
-  measured.
+- **On MSVC at 4 workers within one group, the small-buffer `Task` was
+  slower in Stage 11** (`StopCbPool` 0.81x to 0.82x and `ThreadPool`
+  0.82x to 0.84x of `HeapTaskPool`, all 3 invocations stable). *Not
+  reproduced in Stage 12*: 0.79x in one invocation, 1.08x and 1.11x in
+  the other two, all stable, because `StopCbPool` there runs at two
+  levels (7.7M or 10.9M to 11.7M items/s). Stage 11 saw only the lower
+  one.
+- **Stage 12: the deque does not explain the cross-group cost at 2
+  workers on GCC.** With `RingQueue`, the small-buffer `Task` is still
+  slower there (0.70x to 0.75x of the heap-only `Task`, 2 invocations
+  stable). On Clang the ring version is 0.95x (1 stable; 0.91x and 0.99x
+  ⚠), so not settled.
+- **Stage 12: with the small-buffer `Task`, a ring buffer is faster than
+  `std::deque` on GCC and Clang within one group** (*reproduced*: 1.05x
+  to 1.20x at 1 to 4 workers, most rows 2 or 3 stable invocations). With
+  the heap-only `Task` the two queues are level (0.92x to 1.07x, except
+  GCC at 1 worker, 0.93x to 1.22x). On MSVC within one group, mixed
+  (0.80x to 1.13x, see the two `StopCbPool` levels); across groups at 1
+  worker the ring is faster with both `Task` types (1.24x to 1.57x).
 - **Unpinned is faster than pinned to one group at 1 worker on GCC and
   Clang** (`StopCbPool` 11.6M to 12.0M items/s against 9.0M to 9.1M,
   invocations 2 and 3). The pinned layouts put each thread on its own
@@ -1379,14 +1438,17 @@ cv under 5%.
 
 ### Next experiments
 
-- Find why the small-buffer `Task` is slower on MSVC at 4 workers (one
-  group) and on GCC and Clang at 2 workers across groups (Stage 11). One
-  candidate is the queue: `std::deque` stores the 32-byte `Task`s in
-  blocks (MSVC's deque puts one element of this size in each block,
-  libstdc++'s 16 in a 512-byte block), so the queue's memory traffic
-  changes with the `Task` size. A queue that keeps its storage (for
-  example a ring buffer that grows but never frees), measured with both
-  `Task` types and pinned, would test it.
+- Find why the small-buffer `Task` is slower on GCC (and possibly Clang)
+  at 2 workers across groups: Stage 12 rules out the deque on GCC. The
+  `Task` is 32 bytes against 8, so each queue slot moves more data
+  between the two L3 groups; a 16-byte variant of the small-buffer
+  `Task` would test that.
+- Find what decides the two levels of `StopCbPool` on MSVC at 2 and 4
+  workers, pinned (Stage 12); `RingPool` did not show them.
+- Whether `ThreadPool` should use `RingQueue`: faster on GCC and Clang
+  within one group and on MSVC across groups at 1 worker, but below
+  `StopCbPool`'s upper level on MSVC at 2 and 4 workers (Stage 12).
+  Needs the MSVC levels explained first.
 - An SMT layout for `BENCH_PIN`: the submitting thread and one worker on
   the two logical processors of one core, to test whether that explains
   the faster unpinned 1-worker runs on GCC and Clang (Stage 11).

@@ -214,6 +214,8 @@ using bench::CallPool;
 using bench::ReplicaPool;
 using bench::HeapTaskPool;
 using bench::HeapOutsidePool;
+using bench::RingPool;
+using bench::HeapRingPool;
 using Cv = std::condition_variable;
 using CvAny = std::condition_variable_any;
 
@@ -262,6 +264,8 @@ BENCHMARK_TEMPLATE(BM_Throughput_Counter, ReplicaPool)->Apply(ThreadArgs)->UseRe
 // whether building the Task outside the lock still costs without the heap.
 BENCHMARK_TEMPLATE(BM_Throughput_Post, HeapTaskPool)->Apply(ThreadArgs)->UseRealTime();
 BENCHMARK_TEMPLATE(BM_Throughput_Post, HeapOutsidePool)->Apply(ThreadArgs)->UseRealTime();
+BENCHMARK_TEMPLATE(BM_Throughput_Post, RingPool)->Apply(ThreadArgs)->UseRealTime();
+BENCHMARK_TEMPLATE(BM_Throughput_Post, HeapRingPool)->Apply(ThreadArgs)->UseRealTime();
 BENCHMARK_TEMPLATE(BM_Throughput_Counter, HeapTaskPool)->Apply(ThreadArgs)->UseRealTime();
 
 BENCHMARK_MAIN();

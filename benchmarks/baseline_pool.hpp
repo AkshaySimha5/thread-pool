@@ -27,6 +27,7 @@
 // All of them use thread_pool::detail::Task, which since Stage 10 stores
 // small callables inline (no heap allocation); HeapTaskPool and
 // HeapOutsidePool keep the heap-only Task of Stages 1 to 9 for comparison.
+// All use std::queue except RingPool and HeapRingPool (Stage 12, RingQueue).
 // Note: their submit()/post() build the Task INSIDE the critical section.
 // ThreadPool built it before taking the lock until Stage 9 (ReplicaPool
 // below keeps that version); since then it builds it under the lock too.
@@ -43,6 +44,7 @@
 #include <vector>
 
 #include "heap_task.hpp"
+#include "ring_queue.hpp"
 #include "thread_pool/detail/task.hpp"
 
 #if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
@@ -438,12 +440,15 @@ private:
 //
 // TaskT (Stage 10) is the task type: the small-buffer Task by default, or
 // HeapTask, the heap-only Task that ThreadPool used before Stage 10.
+// QueueT (Stage 12) is the queue: std::queue (a std::deque) by default, or
+// RingQueue, which allocates nothing once it has grown.
 //
 // The worker loop is StopCbPool's, unchanged. With all three switches on
 // the pool should behave like ThreadPool before Stage 9; if it does not,
 // the gap comes from something else (for example post()'s std::invoke
 // wrapper, or object layout).
-template <bool kOutside, bool kCheck, bool kOutOfLine, typename TaskT = Task>
+template <bool kOutside, bool kCheck, bool kOutOfLine, typename TaskT = Task,
+          typename QueueT = std::queue<TaskT>>
 class StepPool {
     static_assert(kOutside || !kOutOfLine, "the out-of-line push takes a built Task");
 
@@ -537,7 +542,7 @@ private:
         }
     }
 
-    std::queue<TaskT> q_;
+    QueueT q_;
     std::mutex m_;
     std::condition_variable cv_;
     bool stopping_ = false;  // guarded by m_; read only when kCheck
@@ -552,6 +557,9 @@ using ReplicaPool = StepPool<true, true, true>;     // all three: ThreadPool's s
 // Stage 10: pools with the heap-only Task of Stages 1 to 9 (HeapTask).
 using HeapTaskPool = StepPool<false, false, false, HeapTask>;    // StopCbPool with HeapTask
 using HeapOutsidePool = StepPool<true, false, false, HeapTask>;  // OutsidePool with HeapTask
+// Stage 12: StopCbPool and HeapTaskPool with RingQueue in place of std::queue.
+using RingPool = StepPool<false, false, false, Task, RingQueue<Task>>;
+using HeapRingPool = StepPool<false, false, false, HeapTask, RingQueue<HeapTask>>;
 
 using AnyCbPool = AnyCvPool<false>;           // StopCbPool with condition_variable_any
 using AnyTokenPool = AnyCvPool<true>;         // ... + stop_token wait, ThreadPool's old mechanism
