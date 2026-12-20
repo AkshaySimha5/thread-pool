@@ -196,6 +196,8 @@ using bench::OutsidePool;
 using bench::CheckPool;
 using bench::CallPool;
 using bench::ReplicaPool;
+using bench::HeapTaskPool;
+using bench::HeapOutsidePool;
 using Cv = std::condition_variable;
 using CvAny = std::condition_variable_any;
 
@@ -240,5 +242,10 @@ BENCHMARK_TEMPLATE(BM_Throughput_Post, ReplicaPool)->Apply(ThreadArgs)->UseRealT
 // Stage 9: ReplicaPool (ThreadPool's submit path before Stage 9) as a
 // same-run reference for submit.
 BENCHMARK_TEMPLATE(BM_Throughput_Counter, ReplicaPool)->Apply(ThreadArgs)->UseRealTime();
+// Stage 10: the small-buffer Task against the heap-only Task (HeapTask), and
+// whether building the Task outside the lock still costs without the heap.
+BENCHMARK_TEMPLATE(BM_Throughput_Post, HeapTaskPool)->Apply(ThreadArgs)->UseRealTime();
+BENCHMARK_TEMPLATE(BM_Throughput_Post, HeapOutsidePool)->Apply(ThreadArgs)->UseRealTime();
+BENCHMARK_TEMPLATE(BM_Throughput_Counter, HeapTaskPool)->Apply(ThreadArgs)->UseRealTime();
 
 BENCHMARK_MAIN();

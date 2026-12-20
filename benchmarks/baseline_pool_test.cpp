@@ -92,5 +92,7 @@ int main() {
     check_pool<bench::CheckPool>("CheckPool");
     check_pool<bench::CallPool>("CallPool");
     check_pool<bench::ReplicaPool>("ReplicaPool");
+    check_pool<bench::HeapTaskPool>("HeapTaskPool");
+    check_pool<bench::HeapOutsidePool>("HeapOutsidePool");
     std::cout << "all baseline tests passed\n";
 }

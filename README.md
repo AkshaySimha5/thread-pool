@@ -20,7 +20,9 @@ and then to benchmark it honestly against established libraries.
 - Exceptions thrown by a task are captured and rethrown from
   `future::get()`; a throwing task never kills a worker
 - Move-only, type-erased `Task` wrapper (needed because `packaged_task`
-  is move-only, and `std::function` is not until C++23)
+  is move-only, and `std::function` is not until C++23) with a 24-byte
+  inline buffer: small callables, including every `packaged_task`, need
+  no heap allocation of their own
 - Cooperative shutdown with `std::jthread` / `std::stop_token`: workers
   sleep on a plain `std::condition_variable` and one `std::stop_callback`
   per worker wakes them on stop
@@ -58,7 +60,8 @@ int main() {
 ```
 include/thread_pool/
     thread_pool.hpp        public API
-    detail/task.hpp        move-only type-erased task
+    detail/task.hpp        move-only type-erased task, small callables
+                           stored inline (no heap allocation)
 src/thread_pool.cpp
 examples/main.cpp          small demo (target: rooster)
 tests/                     dependency-free test runners (ctest); one of them,
@@ -69,6 +72,8 @@ benchmarks/
     baseline_pool.hpp      comparison pools: CvPool, StopCbPool and the
                            wake-up experiments SkipNotifyPool, SpinPool
     baseline_pool_test.cpp correctness test for the comparison pools (ctest)
+    heap_task.hpp          the heap-only Task of Stages 1 to 9, for
+                           comparison
 docs/build.md              build, test, sanitizer and benchmark commands
 docs/ci.md                 GitHub Actions: what runs, how to watch, trigger
                            and read a run
@@ -123,7 +128,8 @@ the option is ignored. Sanitizers therefore run on Linux in CI.
 ### Continuous integration
 
 A GitHub Actions workflow ([docs/ci.md](docs/ci.md)) builds and runs
-`ctest` (`thread_pool_test`, `post_terminate_test`, `baseline_pool_test`)
+`ctest` (`task_test`, `thread_pool_test`, `post_terminate_test`,
+`baseline_pool_test`)
 on every push to `main`. Run #10 (commit `9420db8`, the first with
 `ThreadPool` building its `Task` under the lock, Stage 9) passed all 11
 jobs. Run #6 (commit `8b9b0a4`) was the first with the `stop_callback`
@@ -191,10 +197,20 @@ What this does and does not show:
   made `ThreadPool` up to 2.6x slower with `post` on MSVC at 1 to 4
   workers (Stages 8 and 9). `enqueue` is therefore a template in the
   header; the rest of the pool is in `src/thread_pool.cpp`.
-- **Cost per task** with `submit` is at least two heap allocations (the
-  `packaged_task` shared state and the `Task` model) plus one virtual
-  call, by construction; with `post` it is one allocation (the `Task`
-  model) plus one virtual call. This has not been profiled.
+- **Small-buffer `Task`** (since Stage 10). A callable of at most 24
+  bytes (three pointers), needing no more than pointer alignment and with
+  a `noexcept` move constructor is built inside the `Task`; anything else
+  goes to the heap and the `Task` keeps the pointer. Type erasure is a
+  static table of three function pointers (invoke, relocate, destroy) per
+  callable type and storage kind, instead of a virtual base class, which
+  needed a heap object to carry its vtable pointer. The `noexcept`-move
+  condition keeps the `Task`'s own moves `noexcept`. `sizeof(Task)` grew
+  from 8 to 32 bytes.
+- **Cost per task**: with `post` and a small callable, no heap
+  allocation of its own (the queue's own block allocations aside); with
+  `submit`, one (the `packaged_task` shared state; the `packaged_task`
+  itself, 16 bytes in libstdc++ and 24 in MSVC's library, fits inline).
+  Plus one indirect call to run it. This has not been profiled.
 - **`post` terminates on an escaping exception.** It has no future to carry
   the exception, so the task is wrapped in a `noexcept` lambda and an
   exception calls `std::terminate`, as with `std::thread`. Catch inside the
@@ -218,6 +234,7 @@ wake-up machinery:
 | `AnyCbPool` (AnyCb, Stages 5 and 6) | as SCB | as SCB, but with `condition_variable_any` |
 | `AnyTokenPool` (AnyTok, Stages 5 to 7) | as SCB | `condition_variable_any::wait(lock, stop_token, pred)`, no `stop_callback` of its own: `ThreadPool`'s mechanism before Stage 7 |
 | `AnyTokenGuardPool` (Guard, Stage 6 only) | as SCB | as AnyTok, but the stop-token `wait` is called only when the queue is empty |
+| `HeapTaskPool`, `HeapOutsidePool` (Stage 10 only) | as SCB | SCB and `OutsidePool` with the heap-only `Task` of Stages 1 to 9 (`HeapTask`); every other pool uses the small-buffer `Task` since Stage 10 |
 | `OutsidePool`, `CheckPool`, `CallPool`, `ReplicaPool` (Stage 8 only) | as SCB | as SCB; the submit path takes on `ThreadPool`'s remaining differences one at a time: `Task` built before the lock (Outside), `stopping_` check under the lock (Check), push through a non-inlined call (Call, plus Outside), all three (Replica) |
 
 Reading guide (Stages 1 to 6, old `ThreadPool`): if SCB matches CV and
@@ -288,8 +305,14 @@ against Skip isolates spinning. How to run: see
     (`ThreadPool`'s submit path before Stage 9, the same-run reference
     for the old version). Same procedure as Stage 8, about 14 minutes in
     all.
+  - **Stage 10, the small-buffer `Task`**: `post` throughput at 1, 2, 4
+    and 24 workers for `ThreadPool`, `StopCbPool`, `OutsidePool`,
+    `HeapTaskPool` and `HeapOutsidePool`, and `submit` throughput for
+    `ThreadPool`, `StopCbPool` and `HeapTaskPool`. Fresh builds, six
+    invocations per toolchain in one session (two batches of three, one
+    process at a time), about 40 minutes in all.
 - Raw output of every stage is in [docs/results/](docs/results/), one set
-  of files per stage (`stage1_*` to `stage9_*`); the tables below were
+  of files per stage (`stage1_*` to `stage10_*`); the tables below were
   copied from those files.
 - **Runs that overlapped with another benchmark run.** The timestamps in
   the raw output show two benchmark processes running at the same time on
@@ -794,6 +817,48 @@ MSVC `post` throughput, items/s: the new `ThreadPool` 17.9M to 18.3M at 1
 worker and 9.7M to 10.0M at 4, against `ReplicaPool` 12.2M to 13.0M and
 3.7M to 4.0M, and `StopCbPool` 16.6M to 18.1M and 9.7M to 9.8M.
 
+### Results: Stage 10, the small-buffer `Task`
+
+`HeapTaskPool` is `StopCbPool` with the heap-only `Task` of Stages 1 to 9,
+so `StopCbPool` ÷ `HeapTaskPool` isolates the new `Task`. Range over the
+invocations with cv < 5% (count of 6 in brackets):
+
+| Toolchain, workers | `post`: SCB ÷ HeapTask | `post`: TP ÷ HeapTask | `post`: TP ÷ SCB | `submit`: SCB ÷ HeapTask |
+|---|---|---|---|---|
+| MSVC, 1 | 1.48–1.53 (6) | 1.65–1.67 (5) | 1.08–1.12 (5) | 1.21–1.28 (4) |
+| MSVC, 24 | 1.13–1.29 (6) | 1.18–1.45 (6) | 1.02–1.12 (6) | 0.81–1.09 (5) |
+| GCC, 1 | 1.17–1.21 (2) | 1.24–1.37 (3) | 1.06 (1) | 1.01–1.22 (5) |
+| GCC, 24 | 0.98–1.06 (6) | 0.99–1.04 (5) | 0.98–1.01 (5) | 0.98–1.79 (6) |
+| Clang, 1 | – (0; 1.09 to 1.37 ⚠) | – (0; 1.14 to 1.30 ⚠) | 1.05 (1) | 1.06–1.22 (5) |
+| Clang, 24 | 0.97–1.04 (6) | 0.94–1.04 (6) | 0.97–1.04 (6) | 0.96–1.09 (6) |
+
+The GCC `submit` maximum at 24 workers (1.79) is one of the two levels
+that runs at 16 to 24 workers land on (see Stages 1 to 3); the other
+four invocations are 0.98 to 1.03.
+
+Building the `Task` before the lock, with and without the heap:
+
+| Toolchain, workers | Outside ÷ SCB (small-buffer `Task`) | HeapOutside ÷ HeapTask (heap `Task`) |
+|---|---|---|
+| MSVC, 1 | 0.98–1.02 (6) | 0.75–0.76 (6) |
+| MSVC, 24 | 0.97–1.11 (6) | 1.06–1.36 (6) |
+| GCC, 24 | 0.99–1.33 (6) | 0.97–1.07 (5) |
+| Clang, 24 | 0.99–1.05 (6) | 0.93–1.02 (6) |
+
+MSVC `post` throughput at 1 worker, items/s: `ThreadPool` 27.3M to 28.3M,
+`StopCbPool` 25.2M to 25.8M, `HeapTaskPool` 16.9M to 17.3M (Stage 9's
+`StopCbPool`, the same code: 16.6M to 18.1M).
+
+**2 and 4 workers are not usable in this session.** Every ratio there is
+⚠ in all six invocations: most pools had cv of 15% to 60%, on MSVC
+`HeapTaskPool` too (21% to 39%), although it runs the code that gave cv
+under 5% at those worker counts in Stage 9. Its throughput there was also
+lower than in Stage 9 (MSVC `post`, 2 workers: 8.3M to 9.4M against
+13.3M to 13.7M), so the machine behaved differently in this session. On
+GCC and Clang at 2 workers the small-buffer pools were noisier than
+`HeapTaskPool` (cv 20% to 30% against 2% to 8%); whether that is the
+`Task` or the session is not known.
+
 ### Results: reproducibility of the key comparisons
 
 Futures, tasks per second, every stage side by side. Stage 1 rows had
@@ -1002,6 +1067,31 @@ cv under 5%.
   toolchain. The fix was kept because its gains (up to 2.6x) are much
   larger than this cost; building the `Task` outside the lock for
   `submit` only, on libstdc++, would recover it but is not done.
+- **Stage 10: the small-buffer `Task` makes `post` about 1.5x faster on
+  MSVC at 1 worker** (*reproduced*: `StopCbPool` 1.48x to 1.53x with it
+  than with the heap-only `Task`, all 6 invocations stable; `ThreadPool`
+  1.65x to 1.67x, 5 of 6), **and 1.13x to 1.45x at 24 workers** (all
+  stable). On GCC at 1 worker `post` gains 1.17x to 1.37x (2 and 3
+  stable invocations). With `submit`, which still allocates the
+  `packaged_task`'s shared state, `StopCbPool` gains 1.01x to 1.28x at 1
+  worker on every toolchain (4 to 5 stable each). At 24 workers GCC and
+  Clang do not change. One stable row is a loss: MSVC `submit` at 24
+  workers, 0.81x in one invocation (the other four 1.04x to 1.09x); every
+  other stable row is 0.94x or higher. 2 and 4 workers could not be
+  measured (see Stage 10 results).
+- **Without the heap allocation, building the `Task` before the lock
+  costs nothing on MSVC at 1 worker** (*reproduced*: `OutsidePool` 0.98x
+  to 1.02x of `StopCbPool`, while in the same runs the heap-only pair
+  showed 0.75x to 0.76x, all 6 stable). This supports the heap guess in
+  the next bullet at 1 worker. At 2 and 4 workers it is not settled
+  (all ⚠). At 24 workers the heap-only pair gave 1.06x to 1.36x, where
+  Stage 8 found 0.99x to 1.01x, so that row does not reproduce across
+  sessions.
+- **After Stage 10 `ThreadPool` is 1.08x to 1.12x faster than
+  `StopCbPool` with `post` on MSVC at 1 worker** (5 of 6 stable). The two
+  now differ in where the callable is wrapped: `ThreadPool` builds
+  `post`'s wrapper before the lock and moves it into the `Task` under
+  it, `StopCbPool` does both under the lock. Not tested further.
 - **Why building the `Task` outside the lock is slower is not measured.**
   The two versions run the same instructions; only the heap allocation
   (and the `Task`'s construction) move from inside the critical section
@@ -1168,11 +1258,12 @@ cv under 5%.
 
 ### Next experiments
 
-- Find out why building the `Task` outside the lock is slower on MSVC
-  (and with `post` on GCC), but faster with `submit` on GCC and Clang. A
-  small-buffer `Task` (no heap allocation for small callables) would
-  test the heap-contention guess: if the difference disappears with no
-  allocation, the allocation's timing is the cause.
+- Measure the small-buffer `Task` at 2 and 4 workers in a session where
+  `HeapTaskPool` is stable again (Stage 10 could not), including whether
+  the small-buffer pools are noisier there on GCC and Clang.
+- Building the `Task` outside the lock: Stage 10 points at the heap
+  allocation on MSVC at 1 worker. Still open: 2 to 4 workers, and why
+  `submit` on GCC and Clang preferred the outside order (Stage 9).
 - Batched submit (one lock and one wake-up per batch), measured against
   `post`: at 16 to 24 workers removing the future changed nothing on GCC
   and Clang, which leaves the mutex and the wake-up.
@@ -1218,7 +1309,9 @@ cv under 5%.
       `StopCbPool` on every toolchain; MSVC `post` 1.4x to 2.6x faster at
       1 to 4 workers, `submit` about 10% slower on GCC and Clang at 1 and
       2 workers (Stage 9)
-- [ ] Small-buffer storage in `Task`
+- [x] Small-buffer storage in `Task`: 24-byte inline buffer; `post`
+      about 1.5x on MSVC at 1 worker and 1.13x to 1.45x at 24; 2 to 4
+      workers not yet measured cleanly (Stage 10)
 - [ ] Per-worker deques with work stealing (Chase-Lev), benchmarked on
       recursive fork-join workloads
 - [ ] Latency percentiles (p50 / p99 / p999)

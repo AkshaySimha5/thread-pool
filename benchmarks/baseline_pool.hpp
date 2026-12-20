@@ -24,6 +24,9 @@
 //
 // These pools are benchmark baselines, not production code: they do not
 // reject submit() or post() after shutdown, which the benchmarks never do.
+// All of them use thread_pool::detail::Task, which since Stage 10 stores
+// small callables inline (no heap allocation); HeapTaskPool and
+// HeapOutsidePool keep the heap-only Task of Stages 1 to 9 for comparison.
 // Note: their submit()/post() build the Task INSIDE the critical section.
 // ThreadPool built it before taking the lock until Stage 9 (ReplicaPool
 // below keeps that version); since then it builds it under the lock too.
@@ -39,6 +42,7 @@
 #include <type_traits>
 #include <vector>
 
+#include "heap_task.hpp"
 #include "thread_pool/detail/task.hpp"
 
 #if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
@@ -432,11 +436,14 @@ private:
 //               enqueue() in src/thread_pool.cpp did before Stage 9
 //               (which needs kOutside)
 //
+// TaskT (Stage 10) is the task type: the small-buffer Task by default, or
+// HeapTask, the heap-only Task that ThreadPool used before Stage 10.
+//
 // The worker loop is StopCbPool's, unchanged. With all three switches on
 // the pool should behave like ThreadPool before Stage 9; if it does not,
 // the gap comes from something else (for example post()'s std::invoke
 // wrapper, or object layout).
-template <bool kOutside, bool kCheck, bool kOutOfLine>
+template <bool kOutside, bool kCheck, bool kOutOfLine, typename TaskT = Task>
 class StepPool {
     static_assert(kOutside || !kOutOfLine, "the out-of-line push takes a built Task");
 
@@ -464,13 +471,13 @@ public:
         using R = std::invoke_result_t<std::decay_t<F>>;
         std::packaged_task<R()> pt(std::forward<F>(f));
         auto fut = pt.get_future();
-        push_task([&] { return Task(std::move(pt)); });
+        push_task([&] { return TaskT(std::move(pt)); });
         return fut;
     }
 
     template <typename F>
     void post(F&& f) {
-        push_task([&] { return Task([fn = std::forward<F>(f)]() mutable noexcept { fn(); }); });
+        push_task([&] { return TaskT([fn = std::forward<F>(f)]() mutable noexcept { fn(); }); });
     }
 
 private:
@@ -479,7 +486,7 @@ private:
         if constexpr (kOutOfLine) {
             enqueue(make());
         } else if constexpr (kOutside) {
-            Task task = make();
+            TaskT task = make();
             {
                 std::lock_guard<std::mutex> lock(m_);
                 check_stopping();
@@ -496,7 +503,7 @@ private:
         }
     }
 
-    BENCH_NOINLINE void enqueue(Task task) {
+    BENCH_NOINLINE void enqueue(TaskT task) {
         {
             std::lock_guard<std::mutex> lock(m_);
             check_stopping();
@@ -518,7 +525,7 @@ private:
             cv_.notify_all();
         });
         while (true) {
-            Task t;
+            TaskT t;
             {
                 std::unique_lock<std::mutex> lock(m_);
                 cv_.wait(lock, [&] { return st.stop_requested() || !q_.empty(); });
@@ -530,7 +537,7 @@ private:
         }
     }
 
-    std::queue<Task> q_;
+    std::queue<TaskT> q_;
     std::mutex m_;
     std::condition_variable cv_;
     bool stopping_ = false;  // guarded by m_; read only when kCheck
@@ -542,6 +549,9 @@ using OutsidePool = StepPool<true, false, false>;   // StopCbPool + Task built b
 using CheckPool = StepPool<false, true, false>;     // StopCbPool + stopping_ check under the lock
 using CallPool = StepPool<true, false, true>;       // OutsidePool + push through a non-inlined call
 using ReplicaPool = StepPool<true, true, true>;     // all three: ThreadPool's submit path before Stage 9
+// Stage 10: pools with the heap-only Task of Stages 1 to 9 (HeapTask).
+using HeapTaskPool = StepPool<false, false, false, HeapTask>;    // StopCbPool with HeapTask
+using HeapOutsidePool = StepPool<true, false, false, HeapTask>;  // OutsidePool with HeapTask
 
 using AnyCbPool = AnyCvPool<false>;           // StopCbPool with condition_variable_any
 using AnyTokenPool = AnyCvPool<true>;         // ... + stop_token wait, ThreadPool's old mechanism

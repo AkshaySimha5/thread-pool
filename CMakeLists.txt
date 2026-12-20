@@ -34,6 +34,11 @@ target_link_libraries(rooster PRIVATE thread_pool)
 
 if (THREAD_POOL_BUILD_TESTS)
   enable_testing()
+  add_executable(task_test tests/task_test.cpp)
+  target_link_libraries(task_test PRIVATE thread_pool)
+  add_test(NAME task_test COMMAND task_test)
+  set_tests_properties(task_test PROPERTIES TIMEOUT 60)
+
   add_executable(thread_pool_test tests/thread_pool_test.cpp)
   target_link_libraries(thread_pool_test PRIVATE thread_pool)
   add_test(NAME thread_pool_test COMMAND thread_pool_test)
@@ -52,7 +57,7 @@ endif()
 
 set(_targets thread_pool rooster)
 if (THREAD_POOL_BUILD_TESTS)
-  list(APPEND _targets thread_pool_test post_terminate_test)
+  list(APPEND _targets task_test thread_pool_test post_terminate_test)
 endif()
 
 foreach(t IN LISTS _targets)
