@@ -179,6 +179,36 @@ Useful flags:
 | `--benchmark_enable_random_interleaving=true` | Interleave repetitions of different benchmarks, which can reduce drift between pools measured minutes apart. Rows then print in shuffled order, and with aggregates-only nothing prints until the whole run finishes, so let it complete |
 | `--benchmark_out=results.json --benchmark_out_format=json` | Save machine-readable results |
 
+### Pinning
+
+`BM_Throughput_Counter` and `BM_Throughput_Post` can pin the submitting
+thread and the pool's workers to fixed cores (Windows only; elsewhere the
+variable is ignored). Set `BENCH_PIN` before running:
+
+| `BENCH_PIN` | Layout |
+|---|---|
+| unset | No pinning: Windows places the threads |
+| `same` | Submitting thread and every worker on separate cores of the first L3 group (one logical processor per core) |
+| `cross` | Submitting thread on the first L3 group, workers on the second |
+
+```powershell
+$env:BENCH_PIN = "same"
+```
+
+```powershell
+.\build\benchmarks\Release\micro_bench.exe "--benchmark_filter=Throughput_Post<StopCbPool>/(1|2|4)/" --benchmark_repetitions=5 --benchmark_report_aggregates_only=true
+```
+
+```powershell
+Remove-Item Env:BENCH_PIN
+```
+
+A pinned row shows `pin=same` or `pin=cross` in its label. A layout needs
+enough cores in the group (the 9900X has six per group, so `same` allows
+up to five workers); otherwise the benchmark is skipped with an error.
+The cores come from Windows' processor topology at run time
+(`benchmarks/pinning.hpp`).
+
 ### What is measured
 
 All benchmarks submit **empty tasks**, so they measure the pool's own

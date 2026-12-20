@@ -74,6 +74,7 @@ benchmarks/
     baseline_pool_test.cpp correctness test for the comparison pools (ctest)
     heap_task.hpp          the heap-only Task of Stages 1 to 9, for
                            comparison
+    pinning.hpp            optional thread pinning (BENCH_PIN, Windows)
 docs/build.md              build, test, sanitizer and benchmark commands
 docs/ci.md                 GitHub Actions: what runs, how to watch, trigger
                            and read a run
@@ -312,8 +313,17 @@ against Skip isolates spinning. How to run: see
     `ThreadPool`, `StopCbPool` and `HeapTaskPool`. Fresh builds, six
     invocations per toolchain in one session (two batches of three, one
     process at a time), about 40 minutes in all.
+  - **Stage 11, thread placement**: `post` throughput at 1, 2 and 4
+    workers for `ThreadPool`, `StopCbPool` and `HeapTaskPool` in three
+    layouts, chosen with `BENCH_PIN` (see
+    [docs/build.md](docs/build.md#pinning)): unpinned; `same`, the
+    submitting thread and every worker pinned to separate cores of one
+    six-core L3 group; `cross`, the submitting thread on one group and the
+    workers on the other. One logical processor per core, so no two pinned
+    threads share a core. Three invocations per toolchain, layout order
+    rotated between invocations, one process at a time, about 17 minutes.
 - Raw output of every stage is in [docs/results/](docs/results/), one set
-  of files per stage (`stage1_*` to `stage10_*`); the tables below were
+  of files per stage (`stage1_*` to `stage11_*`); the tables below were
   copied from those files.
 - **Runs that overlapped with another benchmark run.** The timestamps in
   the raw output show two benchmark processes running at the same time on
@@ -892,6 +902,53 @@ fills one and frees it when it empties one; with a 32-byte `Task` that
 happens every 16 tasks instead of every 64. MSVC's deque keeps its
 blocks, and MSVC shows no such pattern.
 
+### Results: Stage 11, thread placement
+
+**Same group ÷ cross group** (each pool against itself; range over the
+invocations where both rows have cv < 5%, count of 3 in brackets):
+
+| Toolchain, workers | `ThreadPool` | `StopCbPool` | `HeapTaskPool` |
+|---|---|---|---|
+| MSVC, 1 | 1.53–1.69 (3) | 1.63–1.66 (3) | 1.60–1.67 (3) |
+| MSVC, 2 | 1.61–1.72 (3) | – (0; 1.51 to 1.72 ⚠) | 1.74–1.82 (3) |
+| MSVC, 4 | – (0; 3.03 to 3.94 ⚠) | – (0; 3.26 to 3.69 ⚠) | 2.72 (1) |
+| GCC, 1 | 2.32 (1) | 1.99–2.19 (3) | 1.52–1.72 (3) |
+| GCC, 2 | 1.76–1.91 (3) | 1.70 (1) | 1.44–1.50 (2) |
+| GCC, 4 | – (0; 1.88 to 2.35 ⚠) | 2.06–2.10 (2) | – (0; 1.88 to 2.16 ⚠) |
+| Clang, 1 | 2.09–2.22 (2) | 2.01–2.11 (2) | 1.50–1.57 (3) |
+| Clang, 2 | 1.68–1.87 (2) | 1.87–1.98 (3) | 1.44 (1) |
+| Clang, 4 | 2.26 (1) | 1.99–2.15 (2) | – (0; 1.56 to 2.07 ⚠) |
+
+**Rows with cv < 5%**, of 27 per toolchain and layout (3 pools, 3 worker
+counts, 3 invocations):
+
+| Toolchain | Unpinned | Same group | Cross group |
+|---|---|---|---|
+| MSVC | 23 | 27 | 16 |
+| GCC | 15 | 20 | 19 |
+| Clang | 15 | 20 | 23 |
+
+**The small-buffer `Task` by layout**, `StopCbPool` ÷ `HeapTaskPool` (and
+`ThreadPool` ÷ `HeapTaskPool` where it differs in stability):
+
+| Toolchain, workers | Unpinned | Same group | Cross group |
+|---|---|---|---|
+| MSVC, 1 | 1.30–1.61 (3) | 1.37–1.39 (3) | 1.35–1.40 (3) |
+| MSVC, 2 | 1.09–1.61 (3) | 1.14–1.19 (3) | TP: 1.23–1.26 (3) |
+| MSVC, 4 | 0.82–1.07 (2) | 0.81–0.82 (3) | – (0; 0.50 to 0.70 ⚠) |
+| GCC, 1 | 1.23–1.34 (3) | 1.37–1.43 (3) | 1.05–1.14 (3) |
+| GCC, 2 | 1.15–1.22 (2) | 1.01–1.04 (2) | TP: 0.81–0.89 (2) |
+| GCC, 4 | – (0) | 1.02–1.05 (2) | – (0) |
+| Clang, 1 | 1.26–1.65 (3) | 1.42–1.53 (2) | 1.06–1.11 (3) |
+| Clang, 2 | 1.21 (1) | 1.05–1.08 (2) | 0.81–0.84 (2) |
+| Clang, 4 | – (0) | 1.05 (1) | 1.05 (1) |
+
+`post` throughput at 1 worker, items/s, unpinned against same group
+(invocations 2 and 3; invocation 1 unpinned was lower on GCC and Clang):
+GCC `StopCbPool` 11.7M to 12.0M against 9.0M; Clang 11.6M against 9.0M
+to 9.1M. On MSVC the two are close (all invocations: 23.7M to 27.9M
+unpinned, 24.8M to 25.3M pinned).
+
 ### Results: reproducibility of the key comparisons
 
 Futures, tasks per second, every stage side by side. Stage 1 rows had
@@ -1117,8 +1174,32 @@ cv under 5%.
 - **Possible cost on GCC and Clang at 2 workers** (not a finding: every
   ratio is ⚠). The small-buffer pools were unstable there (cv 19% to
   30%) where the heap-`Task` pools were not (2% to 8%), in two separate
-  runs, with mostly lower means (32 of 36 ratios 0.70x to 0.97x). See
-  Stage 10 results for the libstdc++ deque guess.
+  runs, with mostly lower means (32 of 36 ratios 0.70x to 0.97x). Stage
+  11 locates it in the placement: see below.
+- **Stage 11: placing the workers on the other L3 group than the
+  submitting thread halves throughput** (*reproduced*: same group ÷
+  cross group 1.44x to 2.72x on every stable row, 1 to 4 workers, all
+  three toolchains and all three pools; 3.0x to 3.9x on MSVC at 4
+  workers for the small-buffer pools, ⚠). Pinned to one group, more rows
+  were stable than unpinned: MSVC 27 of 27 (unpinned 23), GCC and Clang
+  20 of 27 (unpinned 15).
+- **The small-buffer `Task` gains at 1 worker in every layout**
+  (*reproduced*: `StopCbPool` 1.37x to 1.53x pinned to one group, 1.05x
+  to 1.40x across groups, all toolchains). **At 2 workers it depends on
+  the placement on GCC and Clang**: 1.01x to 1.08x within one group, but
+  0.81x to 0.89x across groups (*reproduced*: 2 stable invocations for
+  `ThreadPool` on GCC and `StopCbPool` on Clang, 1 for the other pool).
+  That explains the unstable, mostly lower Stage 10 rows at 2 workers.
+  On MSVC it gains at 2 workers in both layouts (1.14x to 1.26x).
+- **On MSVC at 4 workers within one group, the small-buffer `Task` is
+  slower** (*reproduced*: `StopCbPool` 0.81x to 0.82x and `ThreadPool`
+  0.82x to 0.84x of `HeapTaskPool`, all 3 invocations stable). Across
+  groups the same direction, all ⚠ (0.50x to 0.70x). The cause is not
+  measured.
+- **Unpinned is faster than pinned to one group at 1 worker on GCC and
+  Clang** (`StopCbPool` 11.6M to 12.0M items/s against 9.0M to 9.1M,
+  invocations 2 and 3). The pinned layouts put each thread on its own
+  physical core.
 - **Without the heap allocation, building the `Task` before the lock
   costs nothing on MSVC at 1 worker** (*reproduced*: `OutsidePool` 0.98x
   to 1.02x of `StopCbPool`, while in the same runs the heap-only pair
@@ -1298,12 +1379,17 @@ cv under 5%.
 
 ### Next experiments
 
-- Measure the small-buffer `Task` at 2 and 4 workers with the threads
-  pinned (see the pinning item below): in Stage 10 the rebuilt Stage 9
-  binary itself was unstable at those worker counts.
-- Test the libstdc++ deque guess for the GCC and Clang instability at 2
-  workers: a queue that keeps its storage (for example a ring buffer
-  that grows but never frees), measured with both `Task` types.
+- Find why the small-buffer `Task` is slower on MSVC at 4 workers (one
+  group) and on GCC and Clang at 2 workers across groups (Stage 11). One
+  candidate is the queue: `std::deque` stores the 32-byte `Task`s in
+  blocks (MSVC's deque puts one element of this size in each block,
+  libstdc++'s 16 in a 512-byte block), so the queue's memory traffic
+  changes with the `Task` size. A queue that keeps its storage (for
+  example a ring buffer that grows but never frees), measured with both
+  `Task` types and pinned, would test it.
+- An SMT layout for `BENCH_PIN`: the submitting thread and one worker on
+  the two logical processors of one core, to test whether that explains
+  the faster unpinned 1-worker runs on GCC and Clang (Stage 11).
 - Building the `Task` outside the lock: Stage 10 points at the heap
   allocation on MSVC at 1 worker. Still open: 2 to 4 workers, and why
   `submit` on GCC and Clang preferred the outside order (Stage 9).
@@ -1312,9 +1398,6 @@ cv under 5%.
   and Clang, which leaves the mutex and the wake-up.
 - Compare `SkipNotifyPool` with `StopCbPool` at 1 and 2 workers, the only
   worker counts where it actually skips notifies.
-- Thread pinning, to test whether the unstable levels and the 2 to 4
-  worker noise come from placement across the two L3 domains. Now the
-  next step for measuring anything at 2 to 4 workers (Stage 10).
 - Task-granularity benchmark (on hold).
 
 ## Roadmap
@@ -1334,7 +1417,9 @@ cv under 5%.
       with GCC and Clang, plus Linux and Windows (MSVC, MinGW) builds;
       all 11 jobs pass
 - [ ] Batched submit
-- [ ] Thread pinning and placement experiment
+- [x] Thread pinning and placement experiment: workers on the other L3
+      group halve throughput at 1 to 4 workers; pinning to one group
+      makes most runs stable (Stage 11)
 - [ ] Task-granularity benchmark
 - [x] Future-less `post()`: about 1.8x to 2.7x faster than `submit` at 1
       worker, no difference at 16 to 24 workers on GCC and Clang

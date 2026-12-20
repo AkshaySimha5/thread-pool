@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "baseline_pool.hpp"
+#include "pinning.hpp"
 #include "thread_pool/thread_pool.hpp"
 
 namespace {
@@ -39,13 +40,28 @@ void ThreadArgs(benchmark::internal::Benchmark* b) {
 // Everything else is identical, so the gap between the two is the cost of
 // the future. Reports submit_share (and notify_share where available), as
 // BM_Throughput_Futures does.
+//
+// With BENCH_PIN=same or cross (Windows only, see pinning.hpp) the
+// submitting thread and the pool's workers are pinned to fixed cores for
+// the duration of the benchmark; the label then shows the layout.
 template <typename Pool, bool kPost>
 void throughput_counter(benchmark::State& state) {
     using clock = std::chrono::steady_clock;
     // Declared BEFORE the pool, so it outlives the workers: the last task may
     // still be inside notify_one() after the benchmark thread has seen 0.
     std::atomic<int> remaining{0};
-    Pool pool(static_cast<std::size_t>(state.range(0)));
+    const auto workers = static_cast<std::size_t>(state.range(0));
+    const auto pin_mode = bench::pin::mode_from_env();
+    const auto threads_before = bench::pin::thread_ids();
+    Pool pool(workers);
+    // After the pool, so it is destroyed first: the submitting thread's own
+    // affinity is restored before the next benchmark.
+    bench::pin::Pinning pinning(pin_mode, threads_before, workers);
+    if (!pinning.error().empty()) {
+        state.SkipWithError(pinning.error());
+        return;
+    }
+    if (pin_mode != bench::pin::Mode::none) state.SetLabel(bench::pin::name(pin_mode));
     const auto task = [&remaining] {
         if (remaining.fetch_sub(1, std::memory_order_acq_rel) == 1) remaining.notify_one();
     };
