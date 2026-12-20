@@ -1,0 +1,35 @@
+2026-12-20T13:11:18+05:30
+Running C:\Users\Akshay\AppData\Local\Temp\claude\s\773066574759\scratchpad\b-gpp\benchmarks\micro_bench.exe
+Run on (24 X 4392 MHz CPU s)
+CPU Caches:
+  L1 Data 48 KiB (x12)
+  L1 Instruction 32 KiB (x12)
+  L2 Unified 1024 KiB (x12)
+  L3 Unified 32768 KiB (x2)
+--------------------------------------------------------------------------------------------------------------
+Benchmark                                                    Time             CPU   Iterations UserCounters...
+--------------------------------------------------------------------------------------------------------------
+BM_Throughput_Post<ThreadPool>/1/real_time_mean         909466 ns       658469 ns            5 items_per_second=11.1186M/s submit_share=0.987056
+BM_Throughput_Post<ThreadPool>/1/real_time_median       873277 ns       654831 ns            5 items_per_second=11.4511M/s submit_share=0.986822
+BM_Throughput_Post<ThreadPool>/1/real_time_stddev       114897 ns       107919 ns            5 items_per_second=1.22024M/s submit_share=2.09512m
+BM_Throughput_Post<ThreadPool>/1/real_time_cv            12.63 %         16.39 %             5 items_per_second=10.97% submit_share=0.21%
+BM_Throughput_Post<ThreadPool>/2/real_time_mean        3690872 ns      2105035 ns            5 items_per_second=2.91513M/s submit_share=0.997768
+BM_Throughput_Post<ThreadPool>/2/real_time_median      2920743 ns      2061632 ns            5 items_per_second=3.42379M/s submit_share=0.997749
+BM_Throughput_Post<ThreadPool>/2/real_time_stddev      1155082 ns       518114 ns            5 items_per_second=822.514k/s submit_share=287.924u
+BM_Throughput_Post<ThreadPool>/2/real_time_cv            31.30 %         24.61 %             5 items_per_second=28.22% submit_share=0.03%
+BM_Throughput_Post<StopCbPool>/1/real_time_mean        1205871 ns       880282 ns            5 items_per_second=8.32219M/s submit_share=0.992954
+BM_Throughput_Post<StopCbPool>/1/real_time_median      1177162 ns       880282 ns            5 items_per_second=8.49501M/s submit_share=0.992915
+BM_Throughput_Post<StopCbPool>/1/real_time_stddev        83671 ns        66691 ns            5 items_per_second=530.208k/s submit_share=678.341u
+BM_Throughput_Post<StopCbPool>/1/real_time_cv             6.94 %          7.58 %             5 items_per_second=6.37% submit_share=0.07%
+BM_Throughput_Post<StopCbPool>/2/real_time_mean        3210638 ns      1955521 ns            5 items_per_second=3.24589M/s submit_share=0.997047
+BM_Throughput_Post<StopCbPool>/2/real_time_median      2873667 ns      1917178 ns            5 items_per_second=3.47987M/s submit_share=0.997205
+BM_Throughput_Post<StopCbPool>/2/real_time_stddev       738562 ns       220684 ns            5 items_per_second=722.736k/s submit_share=453.319u
+BM_Throughput_Post<StopCbPool>/2/real_time_cv            23.00 %         11.29 %             5 items_per_second=22.27% submit_share=0.05%
+BM_Throughput_Post<HeapTaskPool>/1/real_time_mean      1591456 ns      1207770 ns            5 items_per_second=6.30471M/s submit_share=0.917631
+BM_Throughput_Post<HeapTaskPool>/1/real_time_median    1606949 ns      1097973 ns            5 items_per_second=6.22297M/s submit_share=0.921081
+BM_Throughput_Post<HeapTaskPool>/1/real_time_stddev     103236 ns       203843 ns            5 items_per_second=408.518k/s submit_share=9.13107m
+BM_Throughput_Post<HeapTaskPool>/1/real_time_cv           6.49 %         16.88 %             5 items_per_second=6.48% submit_share=1.00%
+BM_Throughput_Post<HeapTaskPool>/2/real_time_mean      2978218 ns      1895492 ns            5 items_per_second=3.35885M/s submit_share=0.988642
+BM_Throughput_Post<HeapTaskPool>/2/real_time_median    3003120 ns      1921107 ns            5 items_per_second=3.32987M/s submit_share=0.995247
+BM_Throughput_Post<HeapTaskPool>/2/real_time_stddev      61146 ns        35074 ns            5 items_per_second=69.5549k/s submit_share=9.31068m
+BM_Throughput_Post<HeapTaskPool>/2/real_time_cv           2.05 %          1.85 %             5 items_per_second=2.07% submit_share=0.94%

@@ -1,0 +1,35 @@
+2026-12-20T13:10:13+05:30
+Running C:\Users\Akshay\AppData\Local\Temp\claude\s\773066574759\scratchpad\b-clangpp\benchmarks\micro_bench.exe
+Run on (24 X 4392 MHz CPU s)
+CPU Caches:
+  L1 Data 48 KiB (x12)
+  L1 Instruction 32 KiB (x12)
+  L2 Unified 1024 KiB (x12)
+  L3 Unified 32768 KiB (x2)
+--------------------------------------------------------------------------------------------------------------
+Benchmark                                                    Time             CPU   Iterations UserCounters...
+--------------------------------------------------------------------------------------------------------------
+BM_Throughput_Post<ThreadPool>/1/real_time_mean        1000997 ns       758353 ns            5 items_per_second=10.6326M/s submit_share=0.986073
+BM_Throughput_Post<ThreadPool>/1/real_time_median       859662 ns       641120 ns            5 items_per_second=11.6325M/s submit_share=0.9873
+BM_Throughput_Post<ThreadPool>/1/real_time_stddev       330212 ns       293826 ns            5 items_per_second=2.43564M/s submit_share=2.26667m
+BM_Throughput_Post<ThreadPool>/1/real_time_cv            32.99 %         38.75 %             5 items_per_second=22.91% submit_share=0.23%
+BM_Throughput_Post<ThreadPool>/2/real_time_mean        3663993 ns      2214674 ns            5 items_per_second=2.80788M/s submit_share=0.996764
+BM_Throughput_Post<ThreadPool>/2/real_time_median      3859106 ns      2105978 ns            5 items_per_second=2.59127M/s submit_share=0.996858
+BM_Throughput_Post<ThreadPool>/2/real_time_stddev       669998 ns       256898 ns            5 items_per_second=538.756k/s submit_share=566.427u
+BM_Throughput_Post<ThreadPool>/2/real_time_cv            18.29 %         11.60 %             5 items_per_second=19.19% submit_share=0.06%
+BM_Throughput_Post<StopCbPool>/1/real_time_mean        1448009 ns      1097973 ns            5 items_per_second=6.92193M/s submit_share=0.990314
+BM_Throughput_Post<StopCbPool>/1/real_time_median      1461213 ns      1146236 ns            5 items_per_second=6.84363M/s submit_share=0.990388
+BM_Throughput_Post<StopCbPool>/1/real_time_stddev        75410 ns       114067 ns            5 items_per_second=381.71k/s submit_share=617.353u
+BM_Throughput_Post<StopCbPool>/1/real_time_cv             5.21 %         10.39 %             5 items_per_second=5.51% submit_share=0.06%
+BM_Throughput_Post<StopCbPool>/2/real_time_mean        4023094 ns      2316338 ns            5 items_per_second=2.58158M/s submit_share=0.997857
+BM_Throughput_Post<StopCbPool>/2/real_time_median      4505129 ns      2261513 ns            5 items_per_second=2.21969M/s submit_share=0.997969
+BM_Throughput_Post<StopCbPool>/2/real_time_stddev       826685 ns       666899 ns            5 items_per_second=585.444k/s submit_share=372.671u
+BM_Throughput_Post<StopCbPool>/2/real_time_cv            20.55 %         28.79 %             5 items_per_second=22.68% submit_share=0.04%
+BM_Throughput_Post<HeapTaskPool>/1/real_time_mean      1947058 ns      1425729 ns            5 items_per_second=5.13829M/s submit_share=0.898929
+BM_Throughput_Post<HeapTaskPool>/1/real_time_median    1955207 ns      1367706 ns            5 items_per_second=5.11455M/s submit_share=0.898385
+BM_Throughput_Post<HeapTaskPool>/1/real_time_stddev      46419 ns       208468 ns            5 items_per_second=122.454k/s submit_share=6.39767m
+BM_Throughput_Post<HeapTaskPool>/1/real_time_cv           2.38 %         14.62 %             5 items_per_second=2.38% submit_share=0.71%
+BM_Throughput_Post<HeapTaskPool>/2/real_time_mean      3093391 ns      2025463 ns            5 items_per_second=3.23806M/s submit_share=0.980053
+BM_Throughput_Post<HeapTaskPool>/2/real_time_median    3092658 ns      2242477 ns            5 items_per_second=3.23346M/s submit_share=0.974466
+BM_Throughput_Post<HeapTaskPool>/2/real_time_stddev     139935 ns       323505 ns            5 items_per_second=148.387k/s submit_share=9.31756m
+BM_Throughput_Post<HeapTaskPool>/2/real_time_cv           4.52 %         15.97 %             5 items_per_second=4.58% submit_share=0.95%

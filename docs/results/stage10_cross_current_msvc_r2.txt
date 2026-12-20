@@ -1,0 +1,35 @@
+2026-12-20T13:12:33+05:30
+Running C:\Users\Akshay\AppData\Local\Temp\claude\s\773066574759\scratchpad\b-msvc\benchmarks\Release\micro_bench.exe
+Run on (24 X 4392 MHz CPU s)
+CPU Caches:
+  L1 Data 48 KiB (x12)
+  L1 Instruction 32 KiB (x12)
+  L2 Unified 1024 KiB (x12)
+  L3 Unified 32768 KiB (x2)
+--------------------------------------------------------------------------------------------------------------
+Benchmark                                                    Time             CPU   Iterations UserCounters...
+--------------------------------------------------------------------------------------------------------------
+BM_Throughput_Post<ThreadPool>/1/real_time_mean         367151 ns       269453 ns            5 items_per_second=27.2478M/s submit_share=0.722408
+BM_Throughput_Post<ThreadPool>/1/real_time_median       369287 ns       279311 ns            5 items_per_second=27.0792M/s submit_share=0.728717
+BM_Throughput_Post<ThreadPool>/1/real_time_stddev         8211 ns        26872 ns            5 items_per_second=617.244k/s submit_share=0.0495273
+BM_Throughput_Post<ThreadPool>/1/real_time_cv             2.24 %          9.97 %             5 items_per_second=2.27% submit_share=6.86%
+BM_Throughput_Post<ThreadPool>/2/real_time_mean         643147 ns       531250 ns            5 items_per_second=15.8287M/s submit_share=0.799127
+BM_Throughput_Post<ThreadPool>/2/real_time_median       618186 ns       546875 ns            5 items_per_second=16.1764M/s submit_share=0.793487
+BM_Throughput_Post<ThreadPool>/2/real_time_stddev        95651 ns        56337 ns            5 items_per_second=2.36456M/s submit_share=0.0169513
+BM_Throughput_Post<ThreadPool>/2/real_time_cv            14.87 %         10.60 %             5 items_per_second=14.94% submit_share=2.12%
+BM_Throughput_Post<StopCbPool>/1/real_time_mean         367940 ns       251516 ns            5 items_per_second=27.1819M/s submit_share=0.629339
+BM_Throughput_Post<StopCbPool>/1/real_time_median       368914 ns       241180 ns            5 items_per_second=27.1066M/s submit_share=0.656038
+BM_Throughput_Post<StopCbPool>/1/real_time_stddev         4682 ns        30696 ns            5 items_per_second=344.464k/s submit_share=0.0616412
+BM_Throughput_Post<StopCbPool>/1/real_time_cv             1.27 %         12.20 %             5 items_per_second=1.27% submit_share=9.79%
+BM_Throughput_Post<StopCbPool>/2/real_time_mean         495145 ns       426752 ns            5 items_per_second=20.2009M/s submit_share=0.872449
+BM_Throughput_Post<StopCbPool>/2/real_time_median       491859 ns       429010 ns            5 items_per_second=20.331M/s submit_share=0.872236
+BM_Throughput_Post<StopCbPool>/2/real_time_stddev         8573 ns        20196 ns            5 items_per_second=342.338k/s submit_share=3.72906m
+BM_Throughput_Post<StopCbPool>/2/real_time_cv             1.73 %          4.73 %             5 items_per_second=1.69% submit_share=0.43%
+BM_Throughput_Post<HeapTaskPool>/1/real_time_mean       580510 ns       318519 ns            5 items_per_second=17.2358M/s submit_share=0.536703
+BM_Throughput_Post<HeapTaskPool>/1/real_time_median     571550 ns       326043 ns            5 items_per_second=17.4963M/s submit_share=0.531824
+BM_Throughput_Post<HeapTaskPool>/1/real_time_stddev      15485 ns        36128 ns            5 items_per_second=450.437k/s submit_share=0.0121256
+BM_Throughput_Post<HeapTaskPool>/1/real_time_cv           2.67 %         11.34 %             5 items_per_second=2.61% submit_share=2.26%
+BM_Throughput_Post<HeapTaskPool>/2/real_time_mean      1182329 ns       531361 ns            5 items_per_second=9.29427M/s submit_share=0.442038
+BM_Throughput_Post<HeapTaskPool>/2/real_time_median    1430366 ns       520214 ns            5 items_per_second=6.99122M/s submit_share=0.413916
+BM_Throughput_Post<HeapTaskPool>/2/real_time_stddev     373295 ns       141250 ns            5 items_per_second=3.31236M/s submit_share=0.0468564
+BM_Throughput_Post<HeapTaskPool>/2/real_time_cv          31.57 %         26.58 %             5 items_per_second=35.64% submit_share=10.60%

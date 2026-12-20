@@ -130,11 +130,12 @@ the option is ignored. Sanitizers therefore run on Linux in CI.
 A GitHub Actions workflow ([docs/ci.md](docs/ci.md)) builds and runs
 `ctest` (`task_test`, `thread_pool_test`, `post_terminate_test`,
 `baseline_pool_test`)
-on every push to `main`. Run #10 (commit `9420db8`, the first with
-`ThreadPool` building its `Task` under the lock, Stage 9) passed all 11
-jobs. Run #6 (commit `8b9b0a4`) was the first with the `stop_callback`
-design of Stage 7; the first passing run, #2 (commit `9e5c405`), tested
-the earlier `condition_variable_any` design:
+on every push to `main`. Run #12 (commit `2ad39ed`, the first with the
+small-buffer `Task` of Stage 10 and `task_test`) passed all 11 jobs.
+Earlier milestones: run #10 (commit `9420db8`), `Task` built under the
+lock (Stage 9); run #6 (commit `8b9b0a4`), the `stop_callback` design of
+Stage 7; the first passing run, #2 (commit `9e5c405`), the earlier
+`condition_variable_any` design:
 
 | Platform | Compilers | Build | Result |
 |---|---|---|---|
@@ -849,15 +850,47 @@ MSVC `post` throughput at 1 worker, items/s: `ThreadPool` 27.3M to 28.3M,
 `StopCbPool` 25.2M to 25.8M, `HeapTaskPool` 16.9M to 17.3M (Stage 9's
 `StopCbPool`, the same code: 16.6M to 18.1M).
 
-**2 and 4 workers are not usable in this session.** Every ratio there is
+**2 and 4 workers: no usable results.** Every ratio there is
 ⚠ in all six invocations: most pools had cv of 15% to 60%, on MSVC
-`HeapTaskPool` too (21% to 39%), although it runs the code that gave cv
-under 5% at those worker counts in Stage 9. Its throughput there was also
-lower than in Stage 9 (MSVC `post`, 2 workers: 8.3M to 9.4M against
-13.3M to 13.7M), so the machine behaved differently in this session. On
-GCC and Clang at 2 workers the small-buffer pools were noisier than
-`HeapTaskPool` (cv 20% to 30% against 2% to 8%); whether that is the
-`Task` or the session is not known.
+`HeapTaskPool` too (21% to 39%), and its throughput was lower than
+`StopCbPool`'s in Stage 9 (MSVC `post`, 2 workers: 8.3M to 9.4M against
+13.3M to 13.7M). A rebuilt Stage 9 binary (commit `9420db8`) gave the
+same picture: its `StopCbPool` at 4 workers ran at 6.0M to 6.1M with cv
+23% to 25% (Stage 9: 9.7M, stable), and at 2 workers it was stable in one
+probe (12.8M to 13.0M, cv under 5%) and unstable in the next (8.5M to
+9.5M, cv 23% to 26%).
+
+**Cross-check against the Stage 9 binary.** The rebuilt Stage 9 binary
+and the current one, run alternately (three rounds per toolchain, `post`,
+`ThreadPool` and `StopCbPool`, 1 and 2 workers; `stage10_cross_*`
+files):
+
+| Toolchain, workers | current TP ÷ Stage 9 TP | current SCB ÷ Stage 9 SCB | HeapTask ÷ Stage 9 SCB |
+|---|---|---|---|
+| MSVC, 1 | 1.45–1.54 (2 of 3) | 1.49–1.60 (3 of 3) | 0.99–1.02 (3 of 3) |
+| MSVC, 2 | – (1.40 to 1.68 ⚠) | – (1.46 to 2.12 ⚠) | – (0.88 to 1.10 ⚠) |
+| GCC, 1 | – (1.30 to 1.36 ⚠) | – (1.27 to 1.65 ⚠) | – (0.94 to 1.26 ⚠) |
+| GCC, 2 | – (0.81 to 0.88 ⚠) | – (0.85 to 0.94 ⚠) | – (0.97 to 1.03 ⚠) |
+| Clang, 1 | – (1.22 to 1.36 ⚠) | – (1.08 to 1.44 ⚠) | 0.97 (1 of 3) |
+| Clang, 2 | – (0.87 to 0.97 ⚠) | – (0.82 to 1.05 ⚠) | 1.01 (1 of 3) |
+
+On MSVC at 1 worker this confirms the gain across binaries and shows
+that `HeapTaskPool` stands in for the old design there. GCC and Clang
+were unstable even at 1 worker in this run, so their 1-worker gain is
+not reproduced.
+
+**On GCC and Clang at 2 workers the small-buffer pools are unstable and
+possibly slower.** In both the Stage 10 run and the cross-check, the
+pools with the new `Task` had cv of 19% to 30% at 2 workers, while the
+pools with the heap-only `Task` (`HeapTaskPool` and the Stage 9 binary)
+had 2% to 8% in the same runs. Their means were mostly lower: 32 of the
+36 ratios to the heap-only versions (`ThreadPool` and `StopCbPool`, both
+runs, both toolchains) are 0.70x to 0.97x, the other four 1.05x to
+1.88x, all ⚠. The cause is not measured. One guess: the
+libstdc++ deque behind `std::queue` allocates a 512-byte block when it
+fills one and frees it when it empties one; with a 32-byte `Task` that
+happens every 16 tasks instead of every 64. MSVC's deque keeps its
+blocks, and MSVC shows no such pattern.
 
 ### Results: reproducibility of the key comparisons
 
@@ -1078,7 +1111,14 @@ cv under 5%.
   Clang do not change. One stable row is a loss: MSVC `submit` at 24
   workers, 0.81x in one invocation (the other four 1.04x to 1.09x); every
   other stable row is 0.94x or higher. 2 and 4 workers could not be
-  measured (see Stage 10 results).
+  measured (see Stage 10 results). On MSVC at 1 worker the gain holds
+  against a rebuilt Stage 9 binary too (`StopCbPool` 1.49x to 1.60x, all
+  3 rounds stable).
+- **Possible cost on GCC and Clang at 2 workers** (not a finding: every
+  ratio is ⚠). The small-buffer pools were unstable there (cv 19% to
+  30%) where the heap-`Task` pools were not (2% to 8%), in two separate
+  runs, with mostly lower means (32 of 36 ratios 0.70x to 0.97x). See
+  Stage 10 results for the libstdc++ deque guess.
 - **Without the heap allocation, building the `Task` before the lock
   costs nothing on MSVC at 1 worker** (*reproduced*: `OutsidePool` 0.98x
   to 1.02x of `StopCbPool`, while in the same runs the heap-only pair
@@ -1258,9 +1298,12 @@ cv under 5%.
 
 ### Next experiments
 
-- Measure the small-buffer `Task` at 2 and 4 workers in a session where
-  `HeapTaskPool` is stable again (Stage 10 could not), including whether
-  the small-buffer pools are noisier there on GCC and Clang.
+- Measure the small-buffer `Task` at 2 and 4 workers with the threads
+  pinned (see the pinning item below): in Stage 10 the rebuilt Stage 9
+  binary itself was unstable at those worker counts.
+- Test the libstdc++ deque guess for the GCC and Clang instability at 2
+  workers: a queue that keeps its storage (for example a ring buffer
+  that grows but never frees), measured with both `Task` types.
 - Building the `Task` outside the lock: Stage 10 points at the heap
   allocation on MSVC at 1 worker. Still open: 2 to 4 workers, and why
   `submit` on GCC and Clang preferred the outside order (Stage 9).
@@ -1270,7 +1313,8 @@ cv under 5%.
 - Compare `SkipNotifyPool` with `StopCbPool` at 1 and 2 workers, the only
   worker counts where it actually skips notifies.
 - Thread pinning, to test whether the unstable levels and the 2 to 4
-  worker noise come from placement across the two L3 domains.
+  worker noise come from placement across the two L3 domains. Now the
+  next step for measuring anything at 2 to 4 workers (Stage 10).
 - Task-granularity benchmark (on hold).
 
 ## Roadmap
