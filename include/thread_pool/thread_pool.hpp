@@ -2,10 +2,11 @@
 
 #include <condition_variable>
 #include <cstddef>
+#include <deque>
 #include <functional>
 #include <future>
 #include <mutex>
-#include <queue>
+#include <ranges>
 #include <stdexcept>
 #include <stop_token>
 #include <thread>
@@ -95,8 +96,8 @@ public:
     /**
      * @brief Submit a callable (plus arguments) without a future.
      *
-     * Cheaper than submit(): no packaged_task and no shared state, so one
-     * heap allocation per task (the Task model) instead of at least two.
+     * Cheaper than submit(): no packaged_task and no shared state, so a
+     * small callable needs no heap allocation of its own.
      * Arguments are decay-copied/moved exactly as in submit(). A return
      * value, if any, is discarded.
      *
@@ -112,6 +113,57 @@ public:
                  ... captured = std::forward<Args>(args)]() mutable noexcept {
             std::invoke(std::move(fn), std::move(captured)...);
         });
+    }
+
+    /**
+     * @brief post() every callable in a range, under a single lock.
+     *
+     * Cheaper than calling post() in a loop, which locks the queue and
+     * notifies a worker once per task. The tasks enter the queue as one
+     * block, in range order, with no other thread's tasks in between.
+     *
+     * Elements are copied into the tasks; pass the container itself as an
+     * rvalue, post_batch(std::move(v)), to move them instead (needed for
+     * move-only callables). Elements a range produces as rvalues, such as
+     * the results of views::transform, are moved. Views are never emptied:
+     * they may refer to elements owned by someone else.
+     *
+     * All or nothing: if shutdown has begun (std::runtime_error, also for
+     * an empty range), or if iterating, copying or allocating throws, no
+     * task is queued. Elements of an rvalue container may have been moved
+     * from by then.
+     *
+     * The range is iterated outside the lock, so it may itself use the
+     * pool. Workers cannot take tasks while the block is being moved into
+     * the queue, so a very large batch makes them wait.
+     *
+     * Exceptions escaping a task call std::terminate, as in post().
+     */
+    template <std::ranges::input_range R>
+        requires std::invocable<std::ranges::range_value_t<R>>
+    void post_batch(R&& tasks) {
+        using Fn = std::ranges::range_value_t<R>;
+        constexpr bool kMoveElements =
+            !std::is_lvalue_reference_v<R> && !std::ranges::view<std::remove_cvref_t<R>>;
+
+        std::vector<detail::Task> batch;
+        if constexpr (std::ranges::sized_range<R>) {
+            batch.reserve(static_cast<std::size_t>(std::ranges::size(tasks)));
+        }
+        const auto add = [&batch](auto&& element) {
+            batch.emplace_back([fn = Fn(std::forward<decltype(element)>(element))]() mutable noexcept {
+                std::invoke(std::move(fn));
+            });
+        };
+        const auto last = std::ranges::end(tasks);
+        for (auto it = std::ranges::begin(tasks); it != last; ++it) {
+            if constexpr (kMoveElements) {
+                add(std::ranges::iter_move(it));
+            } else {
+                add(*it);
+            }
+        }
+        enqueue_batch(batch);
     }
 
 private:
@@ -132,10 +184,14 @@ private:
             if (stopping_) {
                 throw std::runtime_error("submit on stopped ThreadPool");
             }
-            tasks_.emplace(std::forward<Fn>(fn));
+            tasks_.emplace_back(std::forward<Fn>(fn));
         }
         condition_.notify_one();
     }
+
+    /// Move all of `batch` into the queue, or none of it, and wake up to one
+    /// worker per task.
+    void enqueue_batch(std::vector<detail::Task>& batch);
 
     void worker_loop(std::stop_token st);
 
@@ -148,7 +204,9 @@ private:
     // Reordering or adding members before condition_ moves them: rerun
     // benchmarks/layout_probe.
     alignas(64) bool stopping_ = false;  // guarded by mutex_
-    alignas(16) std::queue<detail::Task> tasks_;
+    // A deque rather than a std::queue (same storage) so that enqueue_batch
+    // can take tasks back off the end.
+    alignas(16) std::deque<detail::Task> tasks_;
 
     std::mutex mutex_;
     // A plain condition_variable; each worker's stop_callback wakes it on

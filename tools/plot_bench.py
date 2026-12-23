@@ -10,10 +10,13 @@ Usage (from the repo root, with the venv active):
     python tools/plot_bench.py --out docs/figures "docs/results/stage3_*.txt"
     python tools/plot_bench.py --bench BM_Throughput_Post --prefix post ...
     python tools/plot_bench.py --ratio BM_Throughput_Post BM_Throughput_Counter --prefix post ...
+    python tools/plot_bench.py --batch --prefix post_batch "docs/results/stage16_batch_*.txt"
 
 --bench picks the benchmark (default BM_Throughput_Futures) and writes one
 chart per metric. --ratio NUM DEN writes a single chart of NUM's throughput
 divided by DEN's, per pool and invocation (hollow if either row has cv >= 5%).
+--batch writes a single chart of post_batch's throughput divided by post's, by
+tasks per call, from the pinned runs (text logs with _same_ or _cross_ in the name).
 
 Patterns are expanded by the script itself, because PowerShell does not expand
 globs for native programs. Toolchain and invocation are taken from the file name
@@ -264,6 +267,87 @@ def plot_metric(results: Results, spec: tuple[str, str, str], out: Path) -> bool
     return True
 
 
+BATCH_RE = re.compile(
+    r"^BM_Throughput_Post(?:Batch/(\d+)/(\d+)|<ThreadPool>/(\d+))/real_time_(mean|cv)$")
+PLACEMENT_LABEL = {"same": "one L3 group", "cross": "across L3 groups"}
+# Worker counts are ordered, so one hue from light to dark.
+WORKER_COLOR = {1: "#6da7ec", 2: "#2a78d6", 4: "#0d366b"}
+
+
+def load_batch(path: Path) -> dict[int, dict[int, Point]]:
+    """One log: workers -> tasks per call -> Point; key 0 holds plain post."""
+    rows: dict[int, dict[int, Point]] = defaultdict(lambda: defaultdict(Point))
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        parts = line.split()
+        m = BATCH_RE.match(parts[0]) if parts else None
+        if not m:
+            continue
+        point = rows[int(m.group(1) or m.group(3))][int(m.group(2) or 0)]
+        for token in parts[1:]:
+            if token.startswith("items_per_second="):
+                value = parse_value(token.split("=", 1)[1])
+                (point.mean if m.group(4) == "mean" else point.cv)["rate"] = value
+    return rows
+
+
+def plot_batch(paths: list[Path], out: Path) -> bool:
+    """post_batch / post by tasks per call; one line per invocation."""
+    panels: dict[tuple[str, str], list] = defaultdict(list)
+    for path in paths:
+        placement = next((p for p in PLACEMENT_LABEL if f"_{p}_" in path.name), None)
+        if placement:
+            panels[placement, toolchain_of(path)].append(load_batch(path))
+    placements = [p for p in PLACEMENT_LABEL if any(k[0] == p for k in panels)]
+    toolchains = [tc for tc in TOOLCHAINS if any(k[1] == tc for k in panels)]
+    if not panels:
+        return False
+
+    fig, axes = plt.subplots(len(placements), len(toolchains), sharex=True, sharey=True,
+                             figsize=(4.2 * len(toolchains), 3.2 * len(placements) + 0.5),
+                             squeeze=False)
+    for row, placement in zip(axes, placements):
+        for ax, tc in zip(row, toolchains):
+            for run in panels[placement, tc]:
+                for workers, color in WORKER_COLOR.items():
+                    base = run[workers][0]
+                    sizes = sorted(s for s in run[workers] if s > 0)
+                    ys = [run[workers][s].mean["rate"] / base.mean["rate"] for s in sizes]
+                    ax.plot(sizes, ys, "-", color=color, linewidth=1.2, zorder=2)
+                    for s, y in zip(sizes, ys):
+                        noisy = max(run[workers][s].cv["rate"], base.cv["rate"]) >= CV_LIMIT
+                        ax.plot([s], [y], "o", markersize=5, zorder=3, markeredgewidth=1.2,
+                                markeredgecolor=color if noisy else "white",
+                                markerfacecolor="white" if noisy else color)
+            ax.set_title(f"{TOOLCHAIN_LABEL[tc]}, {PLACEMENT_LABEL[placement]}",
+                         color=TEXT, fontsize=11, loc="left")
+            style_axes(ax, "log", [1])
+            ax.set_xscale("log", base=10)
+            ax.set_xticks([1, 10, 100, 1000, 10000], ["1", "10", "100", "1,000", "10,000"])
+            ax.yaxis.set_major_formatter(
+                matplotlib.ticker.FuncFormatter(lambda v, _p: f"{v:g}x"))
+            ax.minorticks_off()
+            ax.axhline(1.0, color=TEXT_2, linewidth=1, zorder=1)
+        row[0].set_ylabel("post_batch ÷ post throughput", color=TEXT_2, fontsize=9)
+    for ax in axes[-1]:
+        ax.set_xlabel("Tasks per call", color=TEXT_2, fontsize=9)
+
+    handles = [plt.Line2D([], [], color=c, linewidth=2,
+                          label=f"{w} worker{'s' if w > 1 else ''}")
+               for w, c in WORKER_COLOR.items()]
+    handles.append(plt.Line2D([], [], linestyle="", marker="o", markersize=6,
+                              markerfacecolor="white", markeredgecolor=TEXT_2,
+                              markeredgewidth=1.5, label="cv ≥ 5%"))
+    fig.legend(handles=handles, loc="upper center", ncol=len(handles), frameon=False,
+               fontsize=9, labelcolor=TEXT, bbox_to_anchor=(0.5, 1.0))
+    fig.tight_layout(rect=(0, 0, 1, 0.95))
+    fig.patch.set_facecolor("white")
+    fmt = out.suffix.lstrip(".")
+    fig.savefig(out, format=fmt, dpi=110,
+                metadata={"Date": None} if fmt == "svg" else None)
+    plt.close(fig)
+    return True
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -274,6 +358,8 @@ def main() -> None:
     ap.add_argument("--bench", default=DEFAULT_BENCH, help="benchmark to plot")
     ap.add_argument("--ratio", nargs=2, metavar=("NUM", "DEN"),
                     help="plot NUM throughput / DEN throughput instead")
+    ap.add_argument("--batch", action="store_true",
+                    help="plot post_batch / post throughput by tasks per call instead")
     args = ap.parse_args()
 
     paths = sorted({Path(p) for pattern in args.inputs for p in glob.glob(pattern)})
@@ -286,6 +372,12 @@ def main() -> None:
         name = f"{args.prefix}_{metric}" if args.prefix else metric
         return args.out / f"{name}.{args.format}"
 
+    if args.batch:
+        out = target("ratio")
+        if not plot_batch(paths, out):
+            raise SystemExit("no _same_ or _cross_ files matched")
+        print(f"wrote {out}")
+        return
     if args.ratio:
         num, den = args.ratio
         results = ratio_results(load(paths, num), load(paths, den))

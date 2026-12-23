@@ -1,4 +1,4 @@
-// post() has no future, so an exception escaping a posted task must call
+// post() and post_batch() (run with the argument "batch") have no future, so an exception escaping a posted task must call
 // std::terminate (like std::thread). This runs in its own process because
 // terminate ends it: the handler below exits with 0, and reaching the end
 // of main means terminate was NOT called, which is a failure.
@@ -8,6 +8,7 @@
 #include <exception>
 #include <stdexcept>
 #include <thread>
+#include <vector>
 
 #include "thread_pool/thread_pool.hpp"
 
@@ -21,13 +22,18 @@ namespace {
 
 }  // namespace
 
-int main() {
+int main(int argc, char**) {
     std::set_terminate(on_terminate);
     thread_pool::ThreadPool pool(1);
     // MSVC keeps the terminate handler per thread, so install it on the
     // (only) worker too. Tasks run in order on one worker.
     pool.post([] { std::set_terminate(on_terminate); });
-    pool.post([] { throw std::runtime_error("escapes a posted task"); });
+    auto throwing = [] { throw std::runtime_error("escapes a posted task"); };
+    if (argc > 1) {
+        pool.post_batch(std::vector<decltype(throwing)>(1, throwing));
+    } else {
+        pool.post(throwing);
+    }
 
     std::this_thread::sleep_for(std::chrono::seconds(10));
     std::fputs("FAIL: std::terminate was not called\n", stderr);

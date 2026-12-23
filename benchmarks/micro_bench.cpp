@@ -16,6 +16,7 @@
 #include <mutex>
 #include <stop_token>
 #include <thread>
+#include <type_traits>
 #include <vector>
 
 #include "baseline_pool.hpp"
@@ -130,6 +131,53 @@ void BM_Throughput_Post(benchmark::State& state) { throughput_counter<Pool, true
 
 template <typename Pool>
 void BM_Throughput_Post_AfterBurst(benchmark::State& state) { throughput_counter<Pool, true, 1'000'000>(state); }
+
+// BM_Throughput_Post with the batch's kBatch tasks posted through
+// post_batch, range(1) at a time (Stage 16). Each call copies the callables
+// from a vector that is built once. Compare with BM_Throughput_Post, which
+// calls post() for each task.
+void BM_Throughput_PostBatch(benchmark::State& state) {
+    using clock = std::chrono::steady_clock;
+    std::atomic<int> remaining{0};
+    const auto workers = static_cast<std::size_t>(state.range(0));
+    const int size = static_cast<int>(state.range(1));
+    const auto pin_mode = bench::pin::mode_from_env();
+    const auto threads_before = bench::pin::thread_ids();
+    thread_pool::ThreadPool pool(workers);
+    bench::pin::Pinning pinning(pin_mode, threads_before, workers);
+    if (!pinning.error().empty()) {
+        state.SkipWithError(pinning.error());
+        return;
+    }
+    if (pin_mode != bench::pin::Mode::none) state.SetLabel(bench::pin::name(pin_mode));
+    const auto task = [&remaining] {
+        if (remaining.fetch_sub(1, std::memory_order_acq_rel) == 1) remaining.notify_one();
+    };
+    const std::vector<std::remove_const_t<decltype(task)>> tasks(static_cast<std::size_t>(size), task);
+    clock::duration submit_time{}, total_time{};
+    for (auto _ : state) {
+        remaining.store(kBatch, std::memory_order_relaxed);
+        const auto t0 = clock::now();
+        for (int i = 0; i < kBatch; i += size) pool.post_batch(tasks);
+        const auto t1 = clock::now();
+        for (int v; (v = remaining.load(std::memory_order_acquire)) != 0;) remaining.wait(v);
+        const auto t2 = clock::now();
+        submit_time += t1 - t0;
+        total_time += t2 - t0;
+    }
+    state.SetItemsProcessed(state.iterations() * kBatch);
+    if (total_time.count() > 0) {
+        state.counters["submit_share"] =
+            static_cast<double>(submit_time.count()) / static_cast<double>(total_time.count());
+    }
+}
+
+// The sizes divide kBatch.
+void BatchArgs(benchmark::internal::Benchmark* b) {
+    for (const int workers : {1, 2, 4, 8, 24}) {
+        for (const int size : {1, 10, 100, 1000, 10000}) b->Args({workers, size});
+    }
+}
 
 // Throughput, collecting and waiting on every future (what a typical user does).
 //
@@ -307,5 +355,7 @@ BENCHMARK_TEMPLATE(BM_Throughput_Counter, HeapTaskPool)->Apply(ThreadArgs)->UseR
 BENCHMARK_TEMPLATE(BM_Throughput_Counter, RingPool)->Apply(ThreadArgs)->UseRealTime();
 BENCHMARK_TEMPLATE(BM_Throughput_Post_AfterBurst, StopCbPool)->Apply(ThreadArgs)->UseRealTime();
 BENCHMARK_TEMPLATE(BM_Throughput_Post_AfterBurst, RingPool)->Apply(ThreadArgs)->UseRealTime();
+// Stage 16: post_batch.
+BENCHMARK(BM_Throughput_PostBatch)->Apply(BatchArgs)->UseRealTime();
 
 BENCHMARK_MAIN();

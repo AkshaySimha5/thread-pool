@@ -32,7 +32,7 @@ namespace thread_pool::detail {
  *   only copies the pointer.
  *
  * How the type erasure works:
- *   Task's type does not depend on the callable, so a std::queue<Task>
+ *   Task's type does not depend on the callable, so a std::deque<Task>
  *   can hold tasks wrapping completely different callable types. For each concrete
  *   callable type F the constructor picks a static table of three
  *   function pointers (invoke, relocate, destroy) written for F and for

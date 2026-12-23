@@ -38,6 +38,37 @@ void ThreadPool::shutdown() {
     }
 }
 
+void ThreadPool::enqueue_batch(std::vector<detail::Task>& batch) {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (stopping_) {
+            throw std::runtime_error("submit on stopped ThreadPool");
+        }
+        std::size_t added = 0;
+        try {
+            for (; added < batch.size(); ++added) {
+                tasks_.push_back(std::move(batch[added]));
+            }
+        } catch (...) {
+            // Out of memory part-way. Take the tasks back into the batch, so
+            // that they are destroyed by the caller, outside the lock: a
+            // callable's destructor is user code. Moving a Task cannot throw.
+            while (added > 0) {
+                batch[--added] = std::move(tasks_.back());
+                tasks_.pop_back();
+            }
+            throw;
+        }
+    }
+    // workers_ never changes size after construction, so reading it here
+    // without the lock is safe.
+    if (batch.size() >= workers_.size()) {
+        condition_.notify_all();
+    } else {
+        for (std::size_t i = 0; i < batch.size(); ++i) condition_.notify_one();
+    }
+}
+
 void ThreadPool::worker_loop(std::stop_token st) {
     // A plain condition_variable cannot observe a stop_token, so this worker
     // wakes the sleepers itself when stop is requested. It is registered once
@@ -69,7 +100,7 @@ void ThreadPool::worker_loop(std::stop_token st) {
                 return;  // `lock` is released before `wake` is destroyed
             }
             task = std::move(tasks_.front());
-            tasks_.pop();
+            tasks_.pop_front();
         }
 
         task();  // run outside the lock; packaged_task captures any exception

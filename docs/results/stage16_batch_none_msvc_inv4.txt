@@ -1,0 +1,67 @@
+2026-12-23T14:23:18+05:30
+Running C:\Users\Akshay\AppData\Local\Temp\claude\s\773066574759\scratchpad\b-msvc\benchmarks\Release\micro_bench.exe
+Run on (24 X 4392 MHz CPU s)
+CPU Caches:
+  L1 Data 48 KiB (x12)
+  L1 Instruction 32 KiB (x12)
+  L2 Unified 1024 KiB (x12)
+  L3 Unified 32768 KiB (x2)
+-------------------------------------------------------------------------------------------------------------
+Benchmark                                                   Time             CPU   Iterations UserCounters...
+-------------------------------------------------------------------------------------------------------------
+BM_Throughput_PostBatch/24/10/real_time_mean          7593053 ns      5208333 ns            3 items_per_second=1.3175M/s submit_share=0.997198
+BM_Throughput_PostBatch/24/10/real_time_median        7500405 ns      4934211 ns            3 items_per_second=1.33326M/s submit_share=0.99663
+BM_Throughput_PostBatch/24/10/real_time_stddev         182809 ns      1256189 ns            3 items_per_second=31.2946k/s submit_share=1.11623m
+BM_Throughput_PostBatch/24/10/real_time_cv               2.41 %         24.12 %             3 items_per_second=2.38% submit_share=0.11%
+BM_Throughput_Post<StopCbPool>/24/real_time_mean     18131042 ns     18880208 ns            3 items_per_second=552.183k/s submit_share=0.999771
+BM_Throughput_Post<StopCbPool>/24/real_time_median   18561988 ns     19531250 ns            3 items_per_second=538.735k/s submit_share=0.999784
+BM_Throughput_Post<StopCbPool>/24/real_time_stddev     748304 ns      1127637 ns            3 items_per_second=23.346k/s submit_share=84.8919u
+BM_Throughput_Post<StopCbPool>/24/real_time_cv           4.13 %          5.97 %             3 items_per_second=4.23% submit_share=0.01%
+BM_Throughput_PostBatch/24/1000/real_time_mean        4672649 ns       694444 ns            3 items_per_second=2.14012M/s submit_share=0.0497921
+BM_Throughput_PostBatch/24/1000/real_time_median      4672067 ns       520833 ns            3 items_per_second=2.14038M/s submit_share=0.0496992
+BM_Throughput_PostBatch/24/1000/real_time_stddev        12031 ns       300703 ns            3 items_per_second=5.50912k/s submit_share=510.696u
+BM_Throughput_PostBatch/24/1000/real_time_cv             0.26 %         43.30 %             3 items_per_second=0.26% submit_share=1.03%
+BM_Throughput_PostBatch/24/1/real_time_mean          19717119 ns     19675926 ns            3 items_per_second=517.803k/s submit_share=0.999892
+BM_Throughput_PostBatch/24/1/real_time_median        21456689 ns     20833333 ns            3 items_per_second=466.055k/s submit_share=0.999907
+BM_Throughput_PostBatch/24/1/real_time_stddev         3290533 ns      3614003 ns            3 items_per_second=95.5492k/s submit_share=55.5314u
+BM_Throughput_PostBatch/24/1/real_time_cv               16.69 %         18.37 %             3 items_per_second=18.45% submit_share=0.01%
+BM_Throughput_PostBatch/8/10/real_time_mean           5049446 ns      4629630 ns            3 items_per_second=2.0084M/s submit_share=0.985317
+BM_Throughput_PostBatch/8/10/real_time_median         4715685 ns      4629630 ns            3 items_per_second=2.12058M/s submit_share=0.986319
+BM_Throughput_PostBatch/8/10/real_time_stddev          758188 ns      1157407 ns            3 items_per_second=279.748k/s submit_share=0.010645
+BM_Throughput_PostBatch/8/10/real_time_cv               15.02 %         25.00 %             3 items_per_second=13.93% submit_share=1.08%
+BM_Throughput_PostBatch/8/1/real_time_mean           18608687 ns     18429487 ns            3 items_per_second=572.788k/s submit_share=0.999921
+BM_Throughput_PostBatch/8/1/real_time_median         21183423 ns     21634615 ns            3 items_per_second=472.067k/s submit_share=0.999937
+BM_Throughput_PostBatch/8/1/real_time_stddev          5199591 ns      5551445 ns            3 items_per_second=190.171k/s submit_share=41.6249u
+BM_Throughput_PostBatch/8/1/real_time_cv                27.94 %         30.12 %             3 items_per_second=33.20% submit_share=0.00%
+BM_Throughput_PostBatch/8/10000/real_time_mean        1284085 ns       195312 ns            3 items_per_second=7.82924M/s submit_share=0.0967485
+BM_Throughput_PostBatch/8/10000/real_time_median      1244284 ns       195312 ns            3 items_per_second=8.03675M/s submit_share=0.113098
+BM_Throughput_PostBatch/8/10000/real_time_stddev       116903 ns       195312 ns            3 items_per_second=685.771k/s submit_share=0.0328916
+BM_Throughput_PostBatch/8/10000/real_time_cv             9.10 %        100.00 %             3 items_per_second=8.76% submit_share=34.00%
+BM_Throughput_Post<ThreadPool>/24/real_time_mean     16751964 ns     15625000 ns            3 items_per_second=599.253k/s submit_share=0.999742
+BM_Throughput_Post<ThreadPool>/24/real_time_median   17263242 ns     16927083 ns            3 items_per_second=579.265k/s submit_share=0.999744
+BM_Throughput_Post<ThreadPool>/24/real_time_stddev    1248487 ns      2255274 ns            3 items_per_second=46.4573k/s submit_share=89.4473u
+BM_Throughput_Post<ThreadPool>/24/real_time_cv           7.45 %         14.43 %             3 items_per_second=7.75% submit_share=0.01%
+BM_Throughput_PostBatch/24/10000/real_time_mean       4528623 ns       162760 ns            3 items_per_second=2.2083M/s submit_share=0.0438102
+BM_Throughput_PostBatch/24/10000/real_time_median     4552088 ns        0.000 ns            3 items_per_second=2.19679M/s submit_share=0.0476562
+BM_Throughput_PostBatch/24/10000/real_time_stddev       41808 ns       281909 ns            3 items_per_second=20.4962k/s submit_share=9.10774m
+BM_Throughput_PostBatch/24/10000/real_time_cv            0.92 %        173.21 %             3 items_per_second=0.93% submit_share=20.79%
+BM_Throughput_Post<ThreadPool>/8/real_time_mean      12688383 ns     12648810 ns            3 items_per_second=812.812k/s submit_share=0.999747
+BM_Throughput_Post<ThreadPool>/8/real_time_median    11653164 ns     11160714 ns            3 items_per_second=858.136k/s submit_share=0.999722
+BM_Throughput_Post<ThreadPool>/8/real_time_stddev     2840669 ns      2577457 ns            3 items_per_second=165.986k/s submit_share=85.6385u
+BM_Throughput_Post<ThreadPool>/8/real_time_cv           22.39 %         20.38 %             3 items_per_second=20.42% submit_share=0.01%
+BM_Throughput_PostBatch/24/100/real_time_mean         4879466 ns      2155172 ns            3 items_per_second=2.04954M/s submit_share=0.505706
+BM_Throughput_PostBatch/24/100/real_time_median       4875793 ns      2155172 ns            3 items_per_second=2.05095M/s submit_share=0.513918
+BM_Throughput_PostBatch/24/100/real_time_stddev         48248 ns       538793 ns            3 items_per_second=20.244k/s submit_share=0.037875
+BM_Throughput_PostBatch/24/100/real_time_cv              0.99 %         25.00 %             3 items_per_second=0.99% submit_share=7.49%
+BM_Throughput_PostBatch/8/100/real_time_mean          1738727 ns       428082 ns            3 items_per_second=5.76079M/s submit_share=0.303287
+BM_Throughput_PostBatch/8/100/real_time_median        1782248 ns       214041 ns            3 items_per_second=5.61089M/s submit_share=0.279713
+BM_Throughput_PostBatch/8/100/real_time_stddev          85072 ns       370730 ns            3 items_per_second=289.91k/s submit_share=0.0447324
+BM_Throughput_PostBatch/8/100/real_time_cv               4.89 %         86.60 %             3 items_per_second=5.03% submit_share=14.75%
+BM_Throughput_PostBatch/8/1000/real_time_mean         1370977 ns       128601 ns            3 items_per_second=7.47043M/s submit_share=0.0957777
+BM_Throughput_PostBatch/8/1000/real_time_median       1450065 ns        0.000 ns            3 items_per_second=6.89624M/s submit_share=0.0975217
+BM_Throughput_PostBatch/8/1000/real_time_stddev        247173 ns       222743 ns            3 items_per_second=1.47038M/s submit_share=0.0157661
+BM_Throughput_PostBatch/8/1000/real_time_cv             18.03 %        173.21 %             3 items_per_second=19.68% submit_share=16.46%
+BM_Throughput_Post<StopCbPool>/8/real_time_mean      14812470 ns     15104167 ns            3 items_per_second=716.226k/s submit_share=0.999823
+BM_Throughput_Post<StopCbPool>/8/real_time_median    16848420 ns     17187500 ns            3 items_per_second=593.527k/s submit_share=0.99983
+BM_Throughput_Post<StopCbPool>/8/real_time_stddev     3999135 ns      5022735 ns            3 items_per_second=228.539k/s submit_share=147.362u
+BM_Throughput_Post<StopCbPool>/8/real_time_cv           27.00 %         33.25 %             3 items_per_second=31.91% submit_share=0.01%

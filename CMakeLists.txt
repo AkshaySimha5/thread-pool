@@ -47,17 +47,26 @@ if (THREAD_POOL_BUILD_TESTS)
     TIMEOUT 120
     ENVIRONMENT "TSAN_OPTIONS=suppressions=${PROJECT_SOURCE_DIR}/tsan.supp")
 
+  add_executable(post_batch_test tests/post_batch_test.cpp)
+  target_link_libraries(post_batch_test PRIVATE thread_pool)
+  add_test(NAME post_batch_test COMMAND post_batch_test)
+  set_tests_properties(post_batch_test PROPERTIES
+    TIMEOUT 120
+    ENVIRONMENT "TSAN_OPTIONS=suppressions=${PROJECT_SOURCE_DIR}/tsan.supp")
+
   # post(): an exception escaping a posted task must call std::terminate.
   # Separate process, because terminate ends it (the test's handler exits 0).
   add_executable(post_terminate_test tests/post_terminate_test.cpp)
   target_link_libraries(post_terminate_test PRIVATE thread_pool)
   add_test(NAME post_terminate_test COMMAND post_terminate_test)
-  set_tests_properties(post_terminate_test PROPERTIES TIMEOUT 60)
+  # The same for post_batch().
+  add_test(NAME post_batch_terminate_test COMMAND post_terminate_test batch)
+  set_tests_properties(post_terminate_test post_batch_terminate_test PROPERTIES TIMEOUT 60)
 endif()
 
 set(_targets thread_pool rooster)
 if (THREAD_POOL_BUILD_TESTS)
-  list(APPEND _targets task_test thread_pool_test post_terminate_test)
+  list(APPEND _targets task_test thread_pool_test post_batch_test post_terminate_test)
 endif()
 
 foreach(t IN LISTS _targets)

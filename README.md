@@ -17,6 +17,9 @@ and then to benchmark it honestly against established libraries.
 - `post(f, args...)`: the same without a future (no `packaged_task`), for
   fire-and-forget work; like `std::thread`, an exception escaping a posted
   task calls `std::terminate`
+- `post_batch(range)`: `post` for every callable in a range under a single
+  lock; the tasks stay together and in order, and either all or none are
+  queued
 - Exceptions thrown by a task are captured and rethrown from
   `future::get()`; a throwing task never kills a worker
 - Move-only, type-erased `Task` wrapper (needed because `packaged_task`
@@ -35,6 +38,8 @@ and then to benchmark it honestly against established libraries.
 #include <atomic>
 #include <iostream>
 #include <stdexcept>
+#include <utility>
+#include <vector>
 #include "thread_pool/thread_pool.hpp"
 
 int main() {
@@ -45,6 +50,11 @@ int main() {
 
     std::atomic<int> hits{0};
     pool.post([&hits] { ++hits; });  // no future; completion seen at shutdown
+
+    auto hit = [&hits] { ++hits; };
+    std::vector<decltype(hit)> batch(100, hit);
+    pool.post_batch(batch);             // one lock for all; copies them
+    pool.post_batch(std::move(batch));  // or moves them
 
     auto bad = pool.submit([]() -> int { throw std::runtime_error("boom"); });
     try {
@@ -66,7 +76,8 @@ src/thread_pool.cpp
 examples/main.cpp          small demo (target: rooster)
 tests/                     dependency-free test runners (ctest); one of them,
                            post_terminate_test, checks that an exception
-                           escaping post() calls std::terminate
+                           escaping post() or post_batch() calls
+                           std::terminate
 benchmarks/
     micro_bench.cpp        Google Benchmark suite
     baseline_pool.hpp      comparison pools: CvPool, StopCbPool and the
@@ -135,11 +146,12 @@ the option is ignored. Sanitizers therefore run on Linux in CI.
 ### Continuous integration
 
 A GitHub Actions workflow ([docs/ci.md](docs/ci.md)) builds and runs
-`ctest` (`task_test`, `thread_pool_test`, `post_terminate_test`,
-`baseline_pool_test`)
-on every push to `main`. Run #17 (commit `0a049f1`, the first with
-the fixed `ThreadPool` layout of Stage 14) passed all 11 jobs. Earlier
-milestones: run #16 (commit `16a3ecf`), `layout_probe` and the
+`ctest` (`task_test`, `thread_pool_test`, `post_batch_test`,
+`post_terminate_test`, `post_batch_terminate_test`, `baseline_pool_test`)
+on every push to `main`. Run #18 (commit `b4375a9`, Stage 15) passed all
+11 jobs; it predates `post_batch` and its tests. Earlier milestones:
+run #17 (commit `0a049f1`), the fixed `ThreadPool` layout of Stage 14;
+run #16 (commit `16a3ecf`), `layout_probe` and the
 `BasicTask` template (Stage 13); run #15 (commit `7261810`), `RingQueue` and
 its test (Stage 12); run #14 (commit `2f696d1`), the benchmark thread pinning of
 Stage 11; run #12 (commit `2ad39ed`), the
@@ -234,6 +246,14 @@ What this does and does not show:
   the exception, so the task is wrapped in a `noexcept` lambda and an
   exception calls `std::terminate`, as with `std::thread`. Catch inside the
   task if it can throw.
+- **`post_batch` builds its tasks before taking the lock** (since Stage
+  16), in a temporary vector, and only moves them into the queue under
+  it. The range is user code: iterating it under the lock could deadlock
+  if it uses the pool. The cost is the vector's allocation, which makes a
+  batch of one slower than `post`. If the queue runs out of memory
+  part-way, the tasks already added are taken back off, which is why the
+  queue is a `std::deque` rather than a `std::queue`. A batch smaller
+  than the worker count wakes one worker per task, a larger one all.
 
 ## Benchmarks
 
@@ -382,8 +402,13 @@ against Skip isolates spinning. How to run: see
     tasks (`BM_Throughput_Post_AfterBurst`), pinned `same`. Five
     invocations per toolchain of 3 repetitions, randomly interleaved, one
     process at a time.
+  - **Stage 16, `post_batch`**: `BM_Throughput_PostBatch` posts the same
+    10,000 tasks as `BM_Throughput_Post`, in calls of 1, 10, 100, 1,000 or
+    10,000. Pinned `same` and `cross` at 1, 2 and 4 workers and not
+    pinned at 8 and 24; `StopCbPool` with `post` in the same runs. Five
+    invocations per toolchain as in Stage 15 (`stage16_batch_*`).
 - Raw output of every stage is in [docs/results/](docs/results/), one set
-  of files per stage (`stage1_*` to `stage15_*`); the tables below were
+  of files per stage (`stage1_*` to `stage16_*`); the tables below were
   copied from those files.
 - **Runs that overlapped with another benchmark run.** The timestamps in
   the raw output show two benchmark processes running at the same time on
@@ -1168,6 +1193,45 @@ brackets):
 | `post` after a burst | same | 2 | 1.02–1.08 (5) | 1.09 (1) | 1.06 (1) |
 | `post` after a burst | same | 4 | 0.97–1.04 (5) | 1.12 (1) | 1.09–1.18 (2) |
 
+### Results: Stage 16, `post_batch`
+
+**`post_batch` ÷ `post`**, both on `ThreadPool`, by the number of tasks
+per call (range over the invocations where both rows have cv < 5%, count
+of 5 in brackets). The `post` column is the range of all five means, ⚠
+rows included:
+
+![post_batch ÷ post throughput vs tasks per call](docs/figures/post_batch_ratio.svg)
+
+The chart shows the pinned runs, one line per invocation, on a
+logarithmic scale; hollow points have cv ≥ 5%.
+
+| Toolchain | Layout | Workers | `post`, M/s | 1 | 10 | 100 | 1,000 | 10,000 |
+|---|---|---|---|---|---|---|---|---|
+| MSVC | same | 1 | 22.31–25.31 | 0.41–0.47 (2) | 1.53 (1) | 1.77 (1) | 1.94 (1) | – (1.56 to 2.05 ⚠) |
+| MSVC | same | 2 | 14.18–16.04 | 0.41–0.49 (5) | 1.63 (1) | 1.87–1.98 (2) | 1.88 (1) | 1.79–1.99 (2) |
+| MSVC | same | 4 | 7.73–8.27 | 0.44–0.47 (5) | 1.96–2.12 (3) | 2.43–2.70 (2) | 2.34–2.60 (4) | 2.36–2.77 (3) |
+| MSVC | cross | 1 | 14.31–15.61 | 0.35–0.42 (2) | 1.34–1.49 (3) | 1.66–1.85 (3) | 1.70–1.87 (3) | 1.73–1.89 (2) |
+| MSVC | cross | 2 | 8.46–9.65 | – (0.28 to 0.32 ⚠) | – (1.44 to 1.73 ⚠) | – (2.14 to 2.52 ⚠) | – (2.29 to 2.59 ⚠) | – (2.38 to 2.74 ⚠) |
+| MSVC | cross | 4 | 1.75–2.05 | – (0.41 to 0.46 ⚠) | 4.15 (1) | 6.72 (1) | 8.25 (1) | 8.70 (1) |
+| MSVC | not pinned | 8 | 0.67–0.90 | – (0.66 to 0.92 ⚠) | – (2.47 to 3.03 ⚠) | – (7.09 to 9.57 ⚠) | – (7.02 to 9.96 ⚠) | – (7.34 to 10.32 ⚠) |
+| MSVC | not pinned | 24 | 0.55–0.69 | 0.83–0.88 (2) | 1.94–2.24 (3) | 3.10–3.74 (3) | 3.70–3.81 (2) | 3.13–3.86 (3) |
+| GCC | same | 1 | 8.52–9.42 | 0.69–0.73 (5) | 1.87–2.15 (4) | 3.02–3.39 (3) | 3.92–4.36 (2) | – (3.03 to 3.85 ⚠) |
+| GCC | same | 2 | 6.74–7.63 | – (0.48 to 0.60 ⚠) | 1.97 (1) | 1.28 (1) | – (1.27 to 1.41 ⚠) | 1.36 (1) |
+| GCC | same | 4 | 1.60–1.68 | 0.55–0.59 (2) | 8.13–9.08 (2) | 14.34–15.14 (4) | 15.44–17.17 (4) | 16.70–17.59 (4) |
+| GCC | cross | 1 | 4.13–4.45 | 0.63–0.71 (2) | 3.08–3.31 (2) | 6.29 (1) | 7.61–7.74 (2) | 8.03–8.05 (2) |
+| GCC | cross | 2 | 3.87–4.56 | – (0.41 to 0.53 ⚠) | 2.04–2.49 (2) | 1.67–1.96 (2) | 1.62–1.89 (2) | 1.88 (1) |
+| GCC | cross | 4 | 0.70–0.78 | 0.61–0.65 (2) | 9.30–10.60 (3) | 23.58–25.44 (3) | 27.62–29.86 (2) | 29.61–32.21 (3) |
+| GCC | not pinned | 8 | 0.13–0.42 | – (0.61 to 0.83 ⚠) | – (9.29 to 23.45 ⚠) | – (26.73 to 78.82 ⚠) | – (31.30 to 96.01 ⚠) | – (22.06 to 68.91 ⚠) |
+| GCC | not pinned | 24 | 0.09–0.17 | 0.98 (1) | 1.11 (1) | – (10.55 to 18.11 ⚠) | 70.63–129.80 (2) | 34.07 (1) |
+| Clang | same | 1 | 8.01–8.91 | 0.70–0.76 (3) | 2.03–2.18 (3) | 3.35–3.56 (3) | 4.24 (1) | – (3.74 to 4.25 ⚠) |
+| Clang | same | 2 | 6.99–7.48 | – (0.45 to 0.60 ⚠) | 1.93 (1) | – (1.38 to 1.64 ⚠) | – (1.35 to 1.52 ⚠) | – (1.27 to 1.51 ⚠) |
+| Clang | same | 4 | 1.58–1.68 | 0.57–0.60 (3) | 8.16–8.43 (2) | 14.76–15.04 (4) | 16.09–17.18 (3) | 16.81–17.53 (2) |
+| Clang | cross | 1 | 4.07–4.39 | 0.60–0.66 (4) | 3.24–3.57 (3) | 6.32–7.02 (3) | 7.53–8.15 (2) | 7.74–8.85 (3) |
+| Clang | cross | 2 | 3.72–4.34 | – (0.46 to 0.53 ⚠) | – (1.98 to 2.74 ⚠) | 1.89 (1) | 1.63 (1) | 1.63 (1) |
+| Clang | cross | 4 | 0.73–0.80 | 0.60 (2) | 10.54–11.22 (4) | 23.40–24.69 (4) | 27.37–28.85 (2) | 28.69–32.27 (4) |
+| Clang | not pinned | 8 | 0.12–0.35 | – (0.36 to 1.40 ⚠) | – (7.57 to 20.32 ⚠) | 69.20 (1) | 97.41 (1) | 50.64 (1) |
+| Clang | not pinned | 24 | 0.11–0.17 | 0.97 (1) | 1.11 (1) | 17.44 (1) | – (82.09 to 115.48 ⚠) | 34.66 (1) |
+
 ### Results: reproducibility of the key comparisons
 
 Futures, tasks per second, every stage side by side. Stage 1 rows had
@@ -1248,8 +1312,8 @@ cv under 5%.
   (*reproduced* on GCC: 0.92x to 1.02x for all five pools in both
   invocations; Clang the same on its stable rows). `submit_share` stays at
   1.00 with `post` too. So at those worker counts the future is not what
-  limits the submitting thread; the mutex and the wake-up are, which a
-  batched submit can test.
+  limits the submitting thread; the mutex and the wake-up are, which
+  `post_batch` tests (Stage 16).
 - **On MSVC at 24 workers, `post` helps the plain condition-variable
   pools by 1.08x to 1.42x** (CV and SCB, both invocations stable). The
   direction holds; the size is not reproducible.
@@ -1444,6 +1508,18 @@ cv under 5%.
   level where stable (0.96x to 1.06x). A burst of a million tasks did not
   leave either queue visibly slower, but the ring then holds 32 MB until
   the pool is destroyed.
+- **Stage 16: `post_batch` is faster than `post` in a loop from 10 tasks
+  per call** in every stable row (*reproduced*). The gain grows with the
+  cost of sharing the lock. With 1,000 tasks per call at 4 workers within
+  one group: 2.34x to 2.60x on MSVC, 15.4x to 17.2x on GCC and 16.1x to
+  17.2x on Clang; across groups 27x to 30x on GCC and Clang. At 1 worker
+  within one group, 100 per call gives 3.0x to 3.6x on GCC and Clang.
+  Most of it is there at 100 tasks per call. At 2 workers GCC and Clang
+  gain less from 100 per call (1.28x to 1.96x) than at 1 or 4 workers;
+  the cause was not investigated.
+- **Stage 16: a batch of one is slower than `post`** at 1 to 4 workers
+  (*reproduced*: 0.35x to 0.49x on MSVC, 0.55x to 0.76x on GCC and
+  Clang), so use `post` for single tasks.
 - **Stage 13: on MSVC the throughput level at 2 and 4 workers is set by
   where the pool sits relative to a cache line** (*reproduced*: 7
   processes, two probe builds, the same fast offsets in each). With the
@@ -1672,9 +1748,10 @@ cv under 5%.
 - Building the `Task` outside the lock: Stage 10 points at the heap
   allocation on MSVC at 1 worker. Still open: 2 to 4 workers, and why
   `submit` on GCC and Clang preferred the outside order (Stage 9).
-- Batched submit (one lock and one wake-up per batch), measured against
-  `post`: at 16 to 24 workers removing the future changed nothing on GCC
-  and Clang, which leaves the mutex and the wake-up.
+- `submit_batch`, returning one future per task: each future still needs
+  its own allocation, so the gain should be smaller than `post_batch`'s.
+- How long a very large `post_batch` keeps workers and other submitters
+  waiting for the lock; Stage 16 measured throughput only.
 - Compare `SkipNotifyPool` with `StopCbPool` at 1 and 2 workers, the only
   worker counts where it actually skips notifies.
 - Task-granularity benchmark (on hold).
@@ -1695,7 +1772,10 @@ cv under 5%.
 - [x] CI with sanitizers: GitHub Actions, Linux TSan, ASan and UBSan
       with GCC and Clang, plus Linux and Windows (MSVC, MinGW) builds;
       all 11 jobs pass
-- [ ] Batched submit
+- [x] Batched `post_batch`: one lock per batch; at 4 workers and 1,000
+      tasks per call 2.3x to 2.6x on MSVC and 15x to 17x on GCC and Clang
+      within one group (Stage 16)
+- [ ] Batched `submit`, with futures
 - [x] Thread pinning and placement experiment: workers on the other L3
       group halve throughput at 1 to 4 workers; pinning to one group
       makes most runs stable (Stage 11)

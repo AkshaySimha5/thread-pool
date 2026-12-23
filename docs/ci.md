@@ -10,7 +10,7 @@ the author's Windows toolchains), and on Windows with MSVC and MinGW.
 
 | Job | Machine | What it does |
 |---|---|---|
-| `Linux gcc thread`, `Linux clang thread` | Ubuntu 24.04 | Debug build with ThreadSanitizer; runs `task_test`, `thread_pool_test`, `post_terminate_test`, `baseline_pool_test`. Reports data races |
+| `Linux gcc thread`, `Linux clang thread` | Ubuntu 24.04 | Debug build with ThreadSanitizer; runs `task_test`, `thread_pool_test`, `post_batch_test`, `post_terminate_test`, `post_batch_terminate_test`, `baseline_pool_test`. Reports data races |
 | `Linux gcc address`, `Linux clang address` | Ubuntu 24.04 | Same with AddressSanitizer: use-after-free, buffer overflows, leaks |
 | `Linux gcc undefined`, `Linux clang undefined` | Ubuntu 24.04 | Same with UndefinedBehaviorSanitizer (set to fail on the first finding) |
 | `Linux gcc Release`, `Linux clang Release` | Ubuntu 24.04 | Full Release build (library, example, tests, benchmarks), `ctest`, and a short benchmark smoke run |

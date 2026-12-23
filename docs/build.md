@@ -65,7 +65,8 @@ Tests are built by default (`-DTHREAD_POOL_BUILD_TESTS=OFF` to skip).
 |---|---|---|
 | `task_test` | `detail::Task`, the small-buffer task type: which callables are stored inline and which on the heap, every object constructed is destroyed once through moves and move assignments (both storage kinds), move-only callables, a `packaged_task` result, empty Tasks, and a callable whose copy throws (no leak). ctest timeout 60 s | always (unless tests are off) |
 | `thread_pool_test` | `ThreadPool`: results, exceptions, move-only arguments, `post` (all tasks run, arguments and move-only callables, FIFO order with one worker, rejected after shutdown), concurrent submitters, drain on shutdown, submit after shutdown, 64-byte alignment on the stack and the heap, plus the same stress loops as `baseline_pool_test` (repeated construct/destroy, 5000 round trips, bursts with pauses; ctest enforces a 120 s timeout) | always (unless tests are off) |
-| `post_terminate_test` | `ThreadPool::post`: an exception escaping a posted task calls `std::terminate`. Runs in its own process; the test's terminate handler exits with 0, so reaching the end of `main` (after 10 s) is the failure | always (unless tests are off) |
+| `post_batch_test` | `ThreadPool::post_batch`: every task runs (batches of 0 to 1000), copies from an lvalue range or a view and moves from an rvalue container, each batch stays together with several producers, one call wakes enough sleeping workers, the range may use the pool, and nothing is queued after shutdown, when a copy throws, or when any single allocation fails (the test replaces `operator new`). ctest timeout 120 s | always (unless tests are off) |
+| `post_terminate_test`, `post_batch_terminate_test` | `ThreadPool::post` and `post_batch` (the same program, run with the argument `batch`): an exception escaping a posted task calls `std::terminate`. Runs in its own process; the test's terminate handler exits with 0, so reaching the end of `main` (after 10 s) is the failure | always (unless tests are off) |
 | `baseline_pool_test` | Every benchmark comparison pool (`CvPool`, `StopCbPool`, `SkipNotifyPool`, `SpinPool`, the `AnyCvPool` variants of Stages 5 and 6 and the `StepPool` variants of Stage 8): results, drain on destruction, repeated immediate construct/destroy, 5000 submit-and-wait round trips, and bursts with pauses (a lost wakeup or a skipped needed notify hangs; ctest enforces a 120 s timeout) | only with `-DTHREAD_POOL_BUILD_BENCHMARKS=ON` |
 
 ```powershell
@@ -238,6 +239,7 @@ work.
 |---|---|
 | `BM_Throughput_Counter` | Tasks/sec, completion tracked with an atomic counter; uses `submit` and discards each future. Also reports `submit_share` (and `notify_share`), as below |
 | `BM_Throughput_Post` | The same as `BM_Throughput_Counter`, but with `post` (no future at all). The two share one function, so the gap between them is the cost of the future |
+| `BM_Throughput_PostBatch` | `BM_Throughput_Post` for `ThreadPool` with the same 10,000 tasks posted through `post_batch`; the arguments are workers and tasks per call (Stage 16) |
 | `BM_Throughput_Post_AfterBurst` | `BM_Throughput_Post` after the queue has once held 1,000,000 tasks, for `StopCbPool` and `RingPool` (Stage 15) |
 | `BM_Throughput_Futures` | Tasks/sec, every future collected and waited on. Also reports `submit_share` (fraction of the time spent in the submit loop; near 1 means the submitting thread is the bottleneck) and, for `SkipNotifyPool` / `SpinPool`, `notify_share` (fraction of submits that called `notify_one()`) |
 | `BM_RoundTrip_Idle` | Submit one task to an idle (sleeping) pool and wait: wake-up latency |
@@ -358,6 +360,13 @@ has cv ≥ 5%), pass `--ratio NUM DEN`; the Stage 4 chart came from:
 
 ```powershell
 .\.venv\Scripts\python tools\plot_bench.py --ratio BM_Throughput_Post BM_Throughput_Counter --prefix post --out docs\figures "docs\results\stage4_*.txt"
+```
+
+`--batch` plots `post_batch` ÷ `post` by tasks per call from the pinned
+runs; the Stage 16 chart came from:
+
+```powershell
+.\.venv\Scripts\python tools\plot_bench.py --batch --prefix post_batch --out docs\figures "docs\results\stage16_batch_*.txt"
 ```
  `--prefix` puts a name in front of each file,
 for example to keep a later stage's charts beside these. The Stage 1 and
