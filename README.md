@@ -92,6 +92,8 @@ benchmarks/
                            cache line (Stage 15)
     layout_probe.cpp       throughput by the pool's position within a
                            cache line (Stage 13)
+    batch_latency.cpp      how long single posts wait while another thread
+                           posts large batches (Stage 17)
 docs/build.md              build, test, sanitizer and benchmark commands
 docs/ci.md                 GitHub Actions: what runs, how to watch, trigger
                            and read a run
@@ -148,9 +150,10 @@ the option is ignored. Sanitizers therefore run on Linux in CI.
 A GitHub Actions workflow ([docs/ci.md](docs/ci.md)) builds and runs
 `ctest` (`task_test`, `thread_pool_test`, `post_batch_test`,
 `post_terminate_test`, `post_batch_terminate_test`, `baseline_pool_test`)
-on every push to `main`. Run #18 (commit `b4375a9`, Stage 15) passed all
-11 jobs; it predates `post_batch` and its tests. Earlier milestones:
-run #17 (commit `0a049f1`), the fixed `ThreadPool` layout of Stage 14;
+on every push to `main`. Run #20 (commit `6ed1bc8`, the first
+passing run with `post_batch`, Stage 16) passed all 11 jobs. Earlier
+milestones: run #18 (commit `b4375a9`, Stage 15); run #17 (commit
+`0a049f1`), the fixed `ThreadPool` layout of Stage 14;
 run #16 (commit `16a3ecf`), `layout_probe` and the
 `BasicTask` template (Stage 13); run #15 (commit `7261810`), `RingQueue` and
 its test (Stage 12); run #14 (commit `2f696d1`), the benchmark thread pinning of
@@ -407,8 +410,15 @@ against Skip isolates spinning. How to run: see
     10,000. Pinned `same` and `cross` at 1, 2 and 4 workers and not
     pinned at 8 and 24; `StopCbPool` with `post` in the same runs. Five
     invocations per toolchain as in Stage 15 (`stage16_batch_*`).
+  - **Stage 17, waiting beside a batch**: `batch_latency` (see
+    [docs/build.md](docs/build.md)). One thread submits a burst of
+    100,000 empty tasks with `post` in a loop or with `post_batch` in
+    calls of 100 to 100,000; meanwhile another posts one task about every
+    5 µs and times it. 100 bursts per variant in random order, 1 and 4
+    workers, pinned `same` and `cross`, 3 invocations per toolchain
+    (`stage17_latency_*`).
 - Raw output of every stage is in [docs/results/](docs/results/), one set
-  of files per stage (`stage1_*` to `stage16_*`); the tables below were
+  of files per stage (`stage1_*` to `stage17_*`); the tables below were
   copied from those files.
 - **Runs that overlapped with another benchmark run.** The timestamps in
   the raw output show two benchmark processes running at the same time on
@@ -1232,6 +1242,45 @@ logarithmic scale; hollow points have cv ≥ 5%.
 | Clang | not pinned | 8 | 0.12–0.35 | – (0.36 to 1.40 ⚠) | – (7.57 to 20.32 ⚠) | 69.20 (1) | 97.41 (1) | 50.64 (1) |
 | Clang | not pinned | 24 | 0.11–0.17 | 0.97 (1) | 1.11 (1) | 17.44 (1) | – (82.09 to 115.48 ⚠) | 34.66 (1) |
 
+### Results: Stage 17, waiting beside a batch
+
+**Longest single `post` call during a burst**, in microseconds, by how
+the other thread submits its 100,000 tasks (median over 100 bursts; range
+over 3 invocations):
+
+| Toolchain | Layout | Workers | No burst | `post` loop | 100 | 1,000 | 10,000 | 100,000 |
+|---|---|---|---|---|---|---|---|---|
+| MSVC | same | 1 | 2–2 | 30–34 | 35–146 | 69–310 | 46–55 | 189–338 |
+| MSVC | same | 4 | 3–12 | 83–92 | 54–69 | 162–356 | 103–171 | 264–324 |
+| MSVC | cross | 1 | 3–4 | 18–21 | 64–76 | 308–654 | 96–103 | 274–367 |
+| MSVC | cross | 4 | 7–10 | 96–113 | 61–67 | 284–662 | 146–201 | 318–368 |
+| GCC | same | 1 | 3–4 | 40–46 | 133–157 | 468–829 | 172–246 | 664–691 |
+| GCC | same | 4 | 17–38 | 169–893 | 93–104 | 437–633 | 178–191 | 387–440 |
+| GCC | cross | 1 | 8–13 | 66–84 | 136–174 | 370–704 | 393–549 | 687–709 |
+| GCC | cross | 4 | 18–22 | 194–618 | 120–137 | 310–638 | 182–231 | 401–407 |
+| Clang | same | 1 | 3–4 | 31–36 | 136–165 | 496–719 | 248–325 | 654–700 |
+| Clang | same | 4 | 16–20 | 177–537 | 106–116 | 378–536 | 177–203 | 386–420 |
+| Clang | cross | 1 | 6–10 | 51–70 | 165–181 | 285–551 | 419–522 | 670–712 |
+| Clang | cross | 4 | 18–20 | 191–548 | 122–147 | 348–525 | 192–214 | 340–426 |
+
+**Longest time from `post` until that task starts**, in milliseconds,
+same runs:
+
+| Toolchain | Layout | Workers | No burst | `post` loop | 100 | 1,000 | 10,000 | 100,000 |
+|---|---|---|---|---|---|---|---|---|
+| MSVC | same | 1 | 0.0–0.0 | 2.3–2.4 | 1.7–1.7 | 1.7–1.7 | 1.7–1.7 | 1.9–2.0 |
+| MSVC | same | 4 | 0.0–0.0 | 0.1–0.1 | 3.9–4.1 | 4.3–4.4 | 4.3–4.3 | 4.5–4.6 |
+| MSVC | cross | 1 | 0.0–0.0 | 3.4–3.9 | 1.7–1.7 | 1.8–2.3 | 1.7–1.8 | 2.1–2.2 |
+| MSVC | cross | 4 | 0.0–0.0 | 0.2–0.2 | 4.3–4.4 | 4.7–5.1 | 4.5–4.7 | 4.8–5.0 |
+| GCC | same | 1 | 0.0–0.0 | 1.6–2.5 | 2.0–2.1 | 2.6–2.9 | 2.3–2.4 | 3.1–3.1 |
+| GCC | same | 4 | 0.0–0.0 | 0.2–0.9 | 2.8–2.9 | 3.4–3.6 | 3.1–3.2 | 3.5–3.6 |
+| GCC | cross | 1 | 0.0–0.0 | 2.8–3.7 | 2.1–2.1 | 2.5–2.8 | 2.4–2.7 | 2.9–3.0 |
+| GCC | cross | 4 | 0.0–0.0 | 0.2–0.6 | 2.9–3.0 | 3.5–3.9 | 3.4–3.4 | 3.8–3.8 |
+| Clang | same | 1 | 0.0–0.0 | 0.1–0.1 | 2.0–2.0 | 2.6–2.8 | 2.2–2.4 | 3.0–3.0 |
+| Clang | same | 4 | 0.0–0.0 | 0.2–0.5 | 2.6–2.7 | 3.3–3.4 | 3.0–3.1 | 3.4–3.5 |
+| Clang | cross | 1 | 0.0–0.0 | 0.2–0.2 | 2.0–2.0 | 2.4–2.6 | 2.4–2.5 | 2.8–2.9 |
+| Clang | cross | 4 | 0.0–0.0 | 0.2–0.6 | 2.7–2.8 | 3.4–3.6 | 3.2–3.3 | 3.6–3.7 |
+
 ### Results: reproducibility of the key comparisons
 
 Futures, tasks per second, every stage side by side. Stage 1 rows had
@@ -1520,6 +1569,19 @@ cv under 5%.
 - **Stage 16: a batch of one is slower than `post`** at 1 to 4 workers
   (*reproduced*: 0.35x to 0.49x on MSVC, 0.55x to 0.76x on GCC and
   Clang), so use `post` for single tasks.
+- **Stage 17: `post_batch` does not split large batches.** While a single
+  call queues 100,000 tasks, the longest `post` from another thread
+  typically takes 0.19 to 0.71 ms (*reproduced*, 3 invocations). At 4
+  workers on GCC and Clang that is no more than beside a plain `post`
+  loop (0.17 to 0.89 ms). Calls of 1,000 did not reliably shorten it
+  (0.62x to 1.82x); calls of 10,000 (0.20x to 0.73x) and 100 (0.18x to
+  0.39x) did. What delays the other thread's task more is the queue in
+  front of it: beside any batch size it starts after 1.7 to 5.1 ms at
+  worst in a typical burst, and splitting shortens that by at most
+  about a third. A caller who needs the shorter lock times can split the batch;
+  inside the library it would give up "all or nothing" and the
+  unbroken block. The maxima over all bursts are not used: even without a
+  burst they reach 17.5 ms.
 - **Stage 13: on MSVC the throughput level at 2 and 4 workers is set by
   where the pool sits relative to a cache line** (*reproduced*: 7
   processes, two probe builds, the same fast offsets in each). With the
@@ -1750,8 +1812,8 @@ cv under 5%.
   `submit` on GCC and Clang preferred the outside order (Stage 9).
 - `submit_batch`, returning one future per task: each future still needs
   its own allocation, so the gain should be smaller than `post_batch`'s.
-- How long a very large `post_batch` keeps workers and other submitters
-  waiting for the lock; Stage 16 measured throughput only.
+- Priorities or a second queue, so that a single task does not have to
+  wait behind a large batch (Stage 17).
 - Compare `SkipNotifyPool` with `StopCbPool` at 1 and 2 workers, the only
   worker counts where it actually skips notifies.
 - Task-granularity benchmark (on hold).
@@ -1806,6 +1868,8 @@ cv under 5%.
       12 and 15)
 - [ ] Per-worker deques with work stealing (Chase-Lev), benchmarked on
       recursive fork-join workloads
-- [ ] Latency percentiles (p50 / p99 / p999)
+- [x] `post` latency beside large batches: `post_batch` does not split
+      them (Stage 17)
+- [ ] Latency percentiles (p50 / p99 / p999) for `submit` round trips
 - [ ] Comparison against oneTBB, Taskflow, BS::thread_pool and Boost.Asio
 - [ ] C++20 coroutine integration

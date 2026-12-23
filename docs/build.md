@@ -223,6 +223,17 @@ offset:
 .\build\benchmarks\Release\layout_probe.exe
 ```
 
+`benchmarks/batch_latency` (Stage 17) times single `post` calls while
+another thread submits a burst of 100,000 tasks, with `post` or with
+`post_batch` in calls of 100 to 100,000. It takes no arguments, runs for
+about 6 to 13 seconds and also honours `BENCH_PIN`. All times are in
+microseconds; the columns are explained at the top of
+`benchmarks/batch_latency.cpp`:
+
+```powershell
+.\build\benchmarks\Release\batch_latency.exe
+```
+
 A pinned row shows `pin=same` or `pin=cross` in its label. A layout needs
 enough cores in the group (the 9900X has six per group, so `same` allows
 up to five workers); otherwise the benchmark is skipped with an error.

@@ -135,7 +135,8 @@ public:
      *
      * The range is iterated outside the lock, so it may itself use the
      * pool. Workers cannot take tasks while the block is being moved into
-     * the queue, so a very large batch makes them wait.
+     * the queue, nor other threads post: typically up to 0.7 ms for
+     * 100,000 small tasks (README, Stage 17).
      *
      * Exceptions escaping a task call std::terminate, as in post().
      */

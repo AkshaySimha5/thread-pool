@@ -37,7 +37,11 @@ target_link_libraries(micro_bench PRIVATE thread_pool benchmark::benchmark)
 add_executable(layout_probe layout_probe.cpp)
 target_link_libraries(layout_probe PRIVATE thread_pool)
 
-set(_bench_targets micro_bench layout_probe)
+# Stage 17: how long large batches keep other threads waiting.
+add_executable(batch_latency batch_latency.cpp)
+target_link_libraries(batch_latency PRIVATE thread_pool)
+
+set(_bench_targets micro_bench layout_probe batch_latency)
 
 # The baseline pools are only useful if they are correct.
 if (THREAD_POOL_BUILD_TESTS)
