@@ -11,6 +11,12 @@
 #include <vector>
 
 #include "thread_pool/thread_pool.hpp"
+#include "thread_pool/work_stealing_pool.hpp"
+
+// Built once per pool: CMake defines TEST_POOL for the second program.
+#ifndef TEST_POOL
+#define TEST_POOL ThreadPool
+#endif
 
 namespace {
 
@@ -24,7 +30,7 @@ namespace {
 
 int main(int argc, char**) {
     std::set_terminate(on_terminate);
-    thread_pool::ThreadPool pool(1);
+    thread_pool::TEST_POOL pool(1);
     // MSVC keeps the terminate handler per thread, so install it on the
     // (only) worker too. Tasks run in order on one worker.
     pool.post([] { std::set_terminate(on_terminate); });

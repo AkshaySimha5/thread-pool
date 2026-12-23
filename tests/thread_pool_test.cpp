@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "thread_pool/thread_pool.hpp"
+#include "thread_pool/work_stealing_pool.hpp"
 
 #define CHECK(cond)                                                        \
     do {                                                                   \
@@ -22,7 +23,11 @@
         }                                                                  \
     } while (0)
 
-using thread_pool::ThreadPool;
+// Built once per pool: CMake defines TEST_POOL for the second program.
+#ifndef TEST_POOL
+#define TEST_POOL ThreadPool
+#endif
+using ThreadPool = thread_pool::TEST_POOL;
 
 static int add(int a, int b) { return a + b; }
 

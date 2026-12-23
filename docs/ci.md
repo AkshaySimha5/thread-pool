@@ -10,7 +10,7 @@ the author's Windows toolchains), and on Windows with MSVC and MinGW.
 
 | Job | Machine | What it does |
 |---|---|---|
-| `Linux gcc thread`, `Linux clang thread` | Ubuntu 24.04 | Debug build with ThreadSanitizer; runs `task_test`, `thread_pool_test`, `post_batch_test`, `post_terminate_test`, `post_batch_terminate_test`, `baseline_pool_test`. Reports data races |
+| `Linux gcc thread`, `Linux clang thread` | Ubuntu 24.04 | Debug build with ThreadSanitizer; runs `task_test`, `thread_pool_test`, `post_batch_test`, `post_terminate_test`, `post_batch_terminate_test`, `stealing_thread_pool_test`, `stealing_post_batch_test`, `stealing_post_terminate_test`, `stealing_post_batch_terminate_test`, `work_stealing_pool_test`, `baseline_pool_test`. Reports data races |
 | `Linux gcc address`, `Linux clang address` | Ubuntu 24.04 | Same with AddressSanitizer: use-after-free, buffer overflows, leaks |
 | `Linux gcc undefined`, `Linux clang undefined` | Ubuntu 24.04 | Same with UndefinedBehaviorSanitizer (set to fail on the first finding) |
 | `Linux gcc Release`, `Linux clang Release` | Ubuntu 24.04 | Full Release build (library, example, tests, benchmarks), `ctest`, and a short benchmark smoke run |
@@ -118,7 +118,7 @@ can see before merging whether the change broke anything.
 | `ERROR: AddressSanitizer: heap-use-after-free` (or `stack-use-after-scope`, `heap-buffer-overflow`) | Memory used after it was freed or outside its bounds; the report shows where it was allocated, freed and used |
 | `ERROR: LeakSanitizer: detected memory leaks` | Memory never freed at exit |
 | `runtime error:` (from UBSan) | Undefined behaviour, for example signed overflow or a misaligned access |
-| `***Timeout` in ctest | A test ran longer than 120 s (60 s for `post_terminate_test`): most likely a hang, for example a lost wake-up |
+| `***Timeout` in ctest | A test ran longer than 120 s (60 s for the `*_terminate_test`s and `task_test`): most likely a hang, for example a lost wake-up |
 | `FAIL tests/...cpp:NN  <condition>` | A `CHECK` in a test failed at that line |
 | A compiler error in "Build" | The code does not compile with that compiler version. The runners' compilers are newer or older than the author's |
 | An error in "Configure" or in `setup-msys2` | A problem with the build setup or the runner, not the code. Try a re-run |

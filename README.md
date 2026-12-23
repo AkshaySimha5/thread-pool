@@ -5,9 +5,10 @@ features, concurrency model and memory model that real pools are built on,
 and then to benchmark it honestly against established libraries.
 
 > Status: work in progress. The core pool, tests and a benchmark suite
-> comparing many pool variants are done; a work-stealing pool exists as a
-> benchmark only, and comparisons with other libraries are planned (see [Roadmap](#roadmap)). Everything has so
-> far been built and run on one Windows 11 desktop only.
+> comparing many pool variants are done, as is a second pool with work
+> stealing; comparisons with other libraries are planned (see
+> [Roadmap](#roadmap)). All benchmarks were run on one Windows 11 desktop;
+> Linux is built and tested in CI only.
 
 ## Features
 
@@ -31,6 +32,15 @@ and then to benchmark it honestly against established libraries.
   per worker wakes them on stop
 - Explicit, idempotent `shutdown()` with **drain** semantics: all accepted
   tasks run before workers exit; `submit()` after shutdown throws
+- `WorkStealingPool`: a second pool with the same interface, for tasks that
+  create tasks (divide and conquer). Every worker has its own queue and
+  idle workers steal from the others
+
+| | `ThreadPool` | `WorkStealingPool` |
+|---|---|---|
+| Use it when | tasks come from outside the pool | tasks create most of the tasks |
+| Start order | submission order | no overall order |
+| Tasks submitted by tasks during shutdown | throw | accepted and run |
 
 ## Usage
 
@@ -65,19 +75,53 @@ int main() {
 }   // destructor drains queued tasks, then joins the workers
 ```
 
+Tasks that create tasks, with `WorkStealingPool`:
+
+```cpp
+#include <atomic>
+#include <iostream>
+#include <numeric>
+#include <vector>
+#include "thread_pool/work_stealing_pool.hpp"
+
+void add_up(thread_pool::WorkStealingPool& pool, const int* first, const int* last,
+            std::atomic<long long>& total) {
+    while (last - first > 10'000) {  // split off the right half as a task
+        const int* mid = first + (last - first) / 2;
+        pool.post([&pool, mid, last, &total] { add_up(pool, mid, last, total); });
+        last = mid;
+    }
+    total += std::accumulate(first, last, 0LL);
+}
+
+int main() {
+    std::vector<int> v(1'000'000, 1);
+    std::atomic<long long> total{0};
+    thread_pool::WorkStealingPool pool(4);
+    pool.post([&] { add_up(pool, v.data(), v.data() + v.size(), total); });
+    pool.shutdown();             // also runs the tasks that tasks create
+    std::cout << total << '\n';  // 1000000
+}
+```
+
+In both pools, a task that waits for another task's future can deadlock the
+pool once every worker waits that way.
+
 ## Project layout
 
 ```
 include/thread_pool/
-    thread_pool.hpp        public API
+    thread_pool.hpp        ThreadPool, public API
+    work_stealing_pool.hpp WorkStealingPool, public API (Stage 19)
     detail/task.hpp        move-only type-erased task, small callables
                            stored inline (no heap allocation)
 src/thread_pool.cpp
+src/work_stealing_pool.cpp
 examples/main.cpp          small demo (target: rooster)
 tests/                     dependency-free test runners (ctest); one of them,
                            post_terminate_test, checks that an exception
                            escaping post() or post_batch() calls
-                           std::terminate
+                           std::terminate. Most are built for both pools
 benchmarks/
     micro_bench.cpp        Google Benchmark suite
     baseline_pool.hpp      comparison pools: CvPool, StopCbPool and the
@@ -151,9 +195,11 @@ the option is ignored. Sanitizers therefore run on Linux in CI.
 
 A GitHub Actions workflow ([docs/ci.md](docs/ci.md)) builds and runs
 `ctest` (`task_test`, `thread_pool_test`, `post_batch_test`,
-`post_terminate_test`, `post_batch_terminate_test`, `baseline_pool_test`)
-on every push to `main`. Run #21 (commit `3a9f420`, Stage 17) passed
-all 11 jobs. Earlier milestones: run #20 (commit `6ed1bc8`), the first
+`post_terminate_test`, `post_batch_terminate_test`, the same four pool
+tests for `WorkStealingPool`, `work_stealing_pool_test`,
+`baseline_pool_test`) on every push to `main`. Run #22 (commit `24ccc47`,
+Stage 18, before `WorkStealingPool`) passed all 11 jobs. Earlier
+milestones: run #21 (commit `3a9f420`, Stage 17); run #20 (commit `6ed1bc8`), the first
 passing run with `post_batch` (Stage 16); run #18 (commit `b4375a9`, Stage 15); run #17 (commit
 `0a049f1`), the fixed `ThreadPool` layout of Stage 14;
 run #16 (commit `16a3ecf`), `layout_probe` and the
@@ -259,6 +305,21 @@ What this does and does not show:
   part-way, the tasks already added are taken back off, which is why the
   queue is a `std::deque` rather than a `std::queue`. A batch smaller
   than the worker count wakes one worker per task, a larger one all.
+- **`WorkStealingPool`: sleeping with many queues** (Stage 19). Each
+  worker's queue has its own mutex, so the shared mutex no longer rules out
+  a missed wake-up. A push writes the queue's size and then reads the
+  number of sleepers; a worker going to sleep raises that number and then
+  reads every size. All four are sequentially consistent, so at least one
+  side sees the other. A pusher that sees a sleeper locks and unlocks the
+  shared mutex before notifying, for the reason given above.
+- **`WorkStealingPool`: shutdown ends when every worker sleeps.** A worker
+  without work must not leave while a task still runs, since that task may
+  create more. When all are asleep, nothing runs and nothing is queued.
+  Rejecting tasks submitted by tasks, as `ThreadPool` does, would call
+  `std::terminate` in a half-finished divide-and-conquer task.
+- **`WorkStealingPool`: every 64th task a worker looks at the shared queue
+  first**, so tasks that keep creating tasks cannot hold up tasks from
+  outside forever. The value was not tuned.
 
 ## Benchmarks
 
@@ -280,7 +341,8 @@ wake-up machinery:
 | `AnyTokenGuardPool` (Guard, Stage 6 only) | as SCB | as AnyTok, but the stop-token `wait` is called only when the queue is empty |
 | `HeapTaskPool`, `HeapOutsidePool` (Stage 10 only) | as SCB | SCB and `OutsidePool` with the heap-only `Task` of Stages 1 to 9 (`HeapTask`); every other pool uses the small-buffer `Task` since Stage 10 |
 | `OutsidePool`, `CheckPool`, `CallPool`, `ReplicaPool` (Stage 8 only) | as SCB | as SCB; the submit path takes on `ThreadPool`'s remaining differences one at a time: `Task` built before the lock (Outside), `stopping_` check under the lock (Check), push through a non-inlined call (Call, plus Outside), all three (Replica) |
-| `StealPool` (Stage 18 only) | as SCB | one queue and lock per worker plus a shared queue for posts from outside; idle workers steal, and a push by a worker notifies only if some worker sleeps |
+| `WorkStealingPool` (Stage 19) | `std::jthread` | `StealPool` as a library class, with `shutdown()`, rejection, `post_batch` and a regular look at the shared queue |
+| `StealPool` (Stages 18 and 19) | as SCB | one queue and lock per worker plus a shared queue for posts from outside; idle workers steal, and a push by a worker notifies only if some worker sleeps |
 
 Reading guide (Stages 1 to 6, old `ThreadPool`): if SCB matches CV and
 both differ from TP, the cost is `condition_variable_any`. Skip against SCB isolates the notify call; Spin
@@ -427,8 +489,10 @@ against Skip isolates spinning. How to run: see
     `cross` at 1, 2 and 4 workers, not pinned at 8 and 24. Five
     invocations per toolchain of 5 repetitions, randomly interleaved, one
     process at a time (`stage18_steal_*`).
+  - **Stage 19, the library's `WorkStealingPool`**: as Stage 18, with
+    `WorkStealingPool` in place of `StopCbPool` (`stage19_library_*`).
 - Raw output of every stage is in [docs/results/](docs/results/), one set
-  of files per stage (`stage1_*` to `stage18_*`); the tables below were
+  of files per stage (`stage1_*` to `stage19_*`); the tables below were
   copied from those files.
 - **Runs that overlapped with another benchmark run.** The timestamps in
   the raw output show two benchmark processes running at the same time on
@@ -1358,6 +1422,66 @@ logarithmic scale; hollow points have cv ≥ 5%.
 | Clang | not pinned | 8 | 0.13–0.26 | 0.12–0.25 | – (0.52 to 1.48 ⚠) | – (0.83 to 1.91 ⚠) |
 | Clang | not pinned | 24 | 0.09–0.13 | 0.09–0.12 | – (0.76 to 1.31 ⚠) | – (0.85 to 1.31 ⚠) |
 
+### Results: Stage 19, `WorkStealingPool`
+
+**Tasks that post tasks** (`BM_ForkJoin`), ranges as in Stage 18:
+
+| Toolchain | Layout | Workers | `ThreadPool`, M/s | `WorkStealingPool`, M/s | ÷ `ThreadPool` | ÷ `StealPool` |
+|---|---|---|---|---|---|---|
+| MSVC | same | 1 | 26.98–32.77 | 26.79–28.62 | 0.87–0.88 (2) | 1.00–1.01 (2) |
+| MSVC | same | 2 | 21.02–21.39 | 52.34–55.03 | 2.54–2.57 (4) | 1.00–1.01 (2) |
+| MSVC | same | 4 | 12.57–13.86 | 87.73–99.71 | 7.00–7.42 (4) | 0.99–1.00 (2) |
+| MSVC | cross | 1 | 29.88–31.11 | 25.55–27.44 | 0.87–0.89 (4) | 0.98–1.01 (3) |
+| MSVC | cross | 2 | 19.21–20.94 | 51.12–51.89 | 2.48–2.53 (2) | 0.99–1.01 (5) |
+| MSVC | cross | 4 | 12.66–13.04 | 89.70–92.92 | 6.88–7.31 (5) | 0.99–1.01 (5) |
+| MSVC | not pinned | 8 | 3.86–4.64 | 96.89–105.03 | – (21.47 to 25.84 ⚠) | 0.98 (1) |
+| MSVC | not pinned | 24 | 0.89–0.94 | 80.65–82.94 | 87.74–92.31 (4) | 1.00–1.02 (4) |
+| GCC | same | 1 | 21.03–21.74 | 22.39–24.17 | 1.11–1.15 (3) | 1.00–1.02 (2) |
+| GCC | same | 2 | 5.24–6.08 | 40.98–44.92 | 7.36–7.73 (2) | 0.97–1.00 (2) |
+| GCC | same | 4 | 11.55–11.77 | 70.68–79.62 | 6.59–6.89 (3) | – (0.90 to 1.05 ⚠) |
+| GCC | cross | 1 | 20.12–20.74 | 22.92–23.16 | 1.11–1.13 (4) | 1.00 (2) |
+| GCC | cross | 2 | 5.20–5.54 | 41.81–42.95 | 7.69–7.74 (2) | 0.99–1.01 (3) |
+| GCC | cross | 4 | 10.71–11.10 | 69.78–75.30 | 6.71–6.95 (4) | 1.00–1.02 (2) |
+| GCC | not pinned | 8 | 2.86–3.49 | 67.04–74.92 | – (19.23 to 26.14 ⚠) | – (0.94 to 1.10 ⚠) |
+| GCC | not pinned | 24 | 2.05–2.21 | 35.11–38.37 | – (16.15 to 18.29 ⚠) | – (0.97 to 1.05 ⚠) |
+| Clang | same | 1 | 21.25–22.29 | 23.49–24.08 | 1.08–1.13 (5) | 0.99–1.02 (4) |
+| Clang | same | 2 | 5.82–6.28 | 40.70–45.23 | 7.37–7.65 (2) | 0.97–0.99 (2) |
+| Clang | same | 4 | 10.60–11.08 | 75.40–77.65 | 7.01–7.09 (2) | 1.00 (1) |
+| Clang | cross | 1 | 17.96–20.82 | 21.13–22.98 | 1.10–1.12 (3) | 0.97–0.99 (4) |
+| Clang | cross | 2 | 5.62–5.85 | 42.36–42.86 | 7.32–7.52 (3) | 0.98–1.01 (5) |
+| Clang | cross | 4 | 10.18–10.41 | 69.48–75.33 | 7.34–7.36 (2) | 0.99–1.00 (2) |
+| Clang | not pinned | 8 | 2.79–3.27 | 67.01–78.62 | – (21.88 to 28.19 ⚠) | – (0.91 to 1.12 ⚠) |
+| Clang | not pinned | 24 | 1.90–2.38 | 36.28–37.18 | 19.38 (1) | 1.00 (1) |
+
+**Tasks posted from outside** (`BM_Throughput_Post`), same runs:
+
+| Toolchain | Layout | Workers | `ThreadPool`, M/s | `WorkStealingPool`, M/s | ÷ `ThreadPool` | ÷ `StealPool` |
+|---|---|---|---|---|---|---|
+| MSVC | same | 1 | 22.45–25.15 | 20.07–25.73 | 0.97 (1) | 1.00 (1) |
+| MSVC | same | 2 | 14.97–16.32 | 15.32–16.74 | 0.96–1.03 (3) | 0.98–0.99 (3) |
+| MSVC | same | 4 | 7.95–8.42 | 7.39–8.45 | 0.95–1.00 (4) | 0.98–1.01 (5) |
+| MSVC | cross | 1 | 14.54–15.82 | 14.33–16.18 | 1.04 (1) | 1.09 (1) |
+| MSVC | cross | 2 | 8.46–9.47 | 8.49–9.60 | – (0.91 to 1.10 ⚠) | – (0.94 to 1.06 ⚠) |
+| MSVC | cross | 4 | 1.72–1.98 | 1.74–1.98 | – (0.88 to 1.10 ⚠) | – (1.02 to 1.18 ⚠) |
+| MSVC | not pinned | 8 | 0.71–0.79 | 0.62–0.75 | – (0.80 to 1.05 ⚠) | – (0.75 to 1.13 ⚠) |
+| MSVC | not pinned | 24 | 0.55–0.63 | 0.58–0.61 | – (0.97 to 1.09 ⚠) | – (0.93 to 1.02 ⚠) |
+| GCC | same | 1 | 8.23–9.35 | 7.98–9.11 | 0.91 (1) | – (0.97 to 1.01 ⚠) |
+| GCC | same | 2 | 6.91–7.39 | 6.66–7.21 | – (0.95 to 1.00 ⚠) | – (0.94 to 1.07 ⚠) |
+| GCC | same | 4 | 1.58–1.70 | 1.60–1.67 | 0.99 (1) | 0.99–1.04 (3) |
+| GCC | cross | 1 | 4.22–4.58 | 3.49–4.35 | – (0.78 to 0.96 ⚠) | – (0.83 to 1.08 ⚠) |
+| GCC | cross | 2 | 4.03–4.35 | 3.98–4.58 | – (0.92 to 1.12 ⚠) | – (0.92 to 1.08 ⚠) |
+| GCC | cross | 4 | 0.71–0.75 | 0.67–0.70 | 0.90–0.95 (3) | 1.00–1.01 (2) |
+| GCC | not pinned | 8 | 0.14–0.20 | 0.13–0.26 | – (0.76 to 1.31 ⚠) | – (0.58 to 1.57 ⚠) |
+| GCC | not pinned | 24 | 0.09–0.15 | 0.09–0.12 | – (0.77 to 1.14 ⚠) | – (0.76 to 1.16 ⚠) |
+| Clang | same | 1 | 8.25–8.96 | 8.05–8.63 | 0.96–0.98 (2) | 0.97 (2) |
+| Clang | same | 2 | 6.94–7.58 | 7.01–7.26 | 0.96–1.00 (2) | 1.02–1.08 (2) |
+| Clang | same | 4 | 1.60–1.73 | 1.56–1.64 | 0.92–0.96 (4) | 0.98–1.00 (4) |
+| Clang | cross | 1 | 4.34–4.65 | 3.74–4.40 | – (0.83 to 1.01 ⚠) | – (0.90 to 1.20 ⚠) |
+| Clang | cross | 2 | 3.61–4.09 | 4.05–4.41 | – (0.99 to 1.18 ⚠) | – (1.05 to 1.18 ⚠) |
+| Clang | cross | 4 | 0.72–0.78 | 0.65–0.75 | 0.88–0.96 (3) | 0.98–1.07 (3) |
+| Clang | not pinned | 8 | 0.12–0.32 | 0.12–0.20 | – (0.52 to 1.16 ⚠) | – (0.63 to 1.43 ⚠) |
+| Clang | not pinned | 24 | 0.09–0.11 | 0.09–0.12 | 1.00 (1) | 1.00 (1) |
+
 ### Results: reproducibility of the key comparisons
 
 Futures, tasks per second, every stage side by side. Stage 1 rows had
@@ -1679,6 +1803,15 @@ cv under 5%.
   (0.95x to 1.10x). Stealing
   also gives up starting tasks in submission order. `ThreadPool`
   stays as it is.
+- **Stage 19: `WorkStealingPool` is as fast as the prototype**
+  (*reproduced*): 0.97x to 1.02x of `StealPool` with tasks that post tasks
+  and 0.97x to 1.09x with `post` from outside, over all stable rows. The
+  criterion, set before measuring, was at most 5% slower.
+- **Stage 19: against `ThreadPool` the Stage 18 results hold**
+  (*reproduced*). With tasks that post tasks at 4 workers it is 6.6x to
+  7.4x faster on all three toolchains. With `post` from outside it is
+  0.88x to 1.04x where stable, lowest on GCC and Clang across groups at 4
+  workers (0.88x to 0.96x). So neither pool replaces the other.
 - **Stage 13: on MSVC the throughput level at 2 and 4 workers is set by
   where the pool sits relative to a cache line** (*reproduced*: 7
   processes, two probe builds, the same fast offsets in each). With the
@@ -1902,9 +2035,6 @@ cv under 5%.
 
 ### Next experiments
 
-- `StealPool` as a second pool class in the library, for tasks that post
-  tasks: it would need `shutdown()`, rejection after shutdown and
-  `post_batch` (Stage 18).
 - Which of `StealPool`'s three differences brings the gain, and whether a
   lock-free Chase-Lev queue adds to it.
 - A waiting worker that runs other tasks, so that a task can wait for
@@ -1979,7 +2109,8 @@ cv under 5%.
 - [x] Per-worker queues with work stealing, one lock each, as a
       comparison pool: 6.6x to 7.6x on a fork-join tree of empty tasks at
       4 workers; `ThreadPool` unchanged (Stage 18)
-- [ ] Work stealing in the library as a second pool class
+- [x] `WorkStealingPool`, work stealing as a second pool class: as fast as
+      the prototype (Stage 19)
 - [ ] Lock-free (Chase-Lev) queues for it
 - [x] `post` latency beside large batches: `post_batch` does not split
       them (Stage 17)

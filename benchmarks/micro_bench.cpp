@@ -25,6 +25,7 @@
 #include "placement.hpp"
 #include "steal_pool.hpp"
 #include "thread_pool/thread_pool.hpp"
+#include "thread_pool/work_stealing_pool.hpp"
 
 namespace {
 
@@ -336,6 +337,7 @@ void BM_Wait_Ready_Token(benchmark::State& state) {
 }  // namespace
 
 using thread_pool::ThreadPool;
+using thread_pool::WorkStealingPool;
 using bench::CvPool;
 using bench::StopCbPool;
 using bench::SkipNotifyPool;
@@ -419,5 +421,8 @@ BENCHMARK_TEMPLATE(BM_ForkJoin, StopCbPool)->Apply(ThreadArgs)->UseRealTime();
 BENCHMARK_TEMPLATE(BM_ForkJoin, StealPool)->Apply(ThreadArgs)->UseRealTime();
 BENCHMARK_TEMPLATE(BM_Throughput_Post, StealPool)->Apply(ThreadArgs)->UseRealTime();
 BENCHMARK_TEMPLATE(BM_Throughput_Counter, StealPool)->Apply(ThreadArgs)->UseRealTime();
+// Stage 19: the library's version of StealPool.
+BENCHMARK_TEMPLATE(BM_ForkJoin, WorkStealingPool)->Apply(ThreadArgs)->UseRealTime();
+BENCHMARK_TEMPLATE(BM_Throughput_Post, WorkStealingPool)->Apply(ThreadArgs)->UseRealTime();
 
 BENCHMARK_MAIN();

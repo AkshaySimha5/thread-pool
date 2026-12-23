@@ -13,7 +13,7 @@ set(THREAD_POOL_SANITIZE "" CACHE STRING "Sanitizer: thread, address, or undefin
 find_package(Threads REQUIRED)
 
 # The pool is a library; the example and tests link against it.
-add_library(thread_pool STATIC src/thread_pool.cpp)
+add_library(thread_pool STATIC src/thread_pool.cpp src/work_stealing_pool.cpp)
 # Clang + GCC-built libstdc++ on MinGW-w64: libstdc++ defines the TLS
 # variables behind std::call_once (std::__once_call / __once_callable) with
 # emulated TLS, while clang defaults to native Windows TLS, so anything that
@@ -62,11 +62,29 @@ if (THREAD_POOL_BUILD_TESTS)
   # The same for post_batch().
   add_test(NAME post_batch_terminate_test COMMAND post_terminate_test batch)
   set_tests_properties(post_terminate_test post_batch_terminate_test PROPERTIES TIMEOUT 60)
+
+  # WorkStealingPool: the same three programs built for it, plus its own test.
+  foreach(t thread_pool_test post_batch_test post_terminate_test)
+    add_executable(stealing_${t} tests/${t}.cpp)
+    target_compile_definitions(stealing_${t} PRIVATE TEST_POOL=WorkStealingPool)
+    target_link_libraries(stealing_${t} PRIVATE thread_pool)
+    add_test(NAME stealing_${t} COMMAND stealing_${t})
+  endforeach()
+  add_test(NAME stealing_post_batch_terminate_test COMMAND stealing_post_terminate_test batch)
+  add_executable(work_stealing_pool_test tests/work_stealing_pool_test.cpp)
+  target_link_libraries(work_stealing_pool_test PRIVATE thread_pool)
+  add_test(NAME work_stealing_pool_test COMMAND work_stealing_pool_test)
+  set_tests_properties(stealing_thread_pool_test stealing_post_batch_test work_stealing_pool_test PROPERTIES
+    TIMEOUT 120
+    ENVIRONMENT "TSAN_OPTIONS=suppressions=${PROJECT_SOURCE_DIR}/tsan.supp")
+  set_tests_properties(stealing_post_terminate_test stealing_post_batch_terminate_test PROPERTIES TIMEOUT 60)
 endif()
 
 set(_targets thread_pool rooster)
 if (THREAD_POOL_BUILD_TESTS)
-  list(APPEND _targets task_test thread_pool_test post_batch_test post_terminate_test)
+  list(APPEND _targets task_test thread_pool_test post_batch_test post_terminate_test
+    stealing_thread_pool_test stealing_post_batch_test stealing_post_terminate_test
+    work_stealing_pool_test)
 endif()
 
 foreach(t IN LISTS _targets)

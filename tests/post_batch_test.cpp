@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "thread_pool/thread_pool.hpp"
+#include "thread_pool/work_stealing_pool.hpp"
 
 #define CHECK(cond)                                                        \
     do {                                                                   \
@@ -62,7 +63,11 @@ TEST_NOINLINE void operator delete(void* p) noexcept { std::free(p); }
 TEST_NOINLINE void operator delete(void* p, std::size_t) noexcept { std::free(p); }
 #endif  // TEST_REPLACES_NEW
 
-using thread_pool::ThreadPool;
+// Built once per pool: CMake defines TEST_POOL for the second program.
+#ifndef TEST_POOL
+#define TEST_POOL ThreadPool
+#endif
+using ThreadPool = thread_pool::TEST_POOL;
 
 namespace {
 
@@ -254,7 +259,52 @@ void failed_allocation_queues_nothing() {
     CHECK(failures > 2);
     std::cout << "allocation failures tried: " << failures << "\n";
 }
+
+// The same for a call made by a task, which WorkStealingPool queues elsewhere.
+void failed_allocation_inside_a_task() {
+    std::atomic<int> runs{0};
+    const std::vector<std::function<void()>> jobs(100, [&runs] { ++runs; });
+    int failures = 0;
+    for (bool done = false; !done; ) {
+        ThreadPool pool(1);
+        done = pool.submit([&] {
+                       allocations_left = failures;
+                       bool ok = true;
+                       try {
+                           pool.post_batch(jobs);
+                       } catch (const std::bad_alloc&) {
+                           ok = false;
+                       }
+                       allocations_left = -1;
+                       return ok;
+                   }).get();
+        pool.shutdown();
+        CHECK(runs == (done ? 100 : 0));
+        if (!done) ++failures;
+    }
+    CHECK(failures > 2);
+}
+
+// A constructor that fails part-way must send the started workers home.
+void failed_allocation_in_the_constructor() {
+    int failures = 0;
+    for (bool done = false; !done; ) {
+        allocations_left = failures;
+        try {
+            ThreadPool pool(4);
+            allocations_left = -1;
+            done = true;
+            CHECK(pool.submit([] { return 3; }).get() == 3);
+        } catch (const std::bad_alloc&) {
+            ++failures;
+        }
+        allocations_left = -1;
+    }
+    CHECK(failures > 4);  // at least one per thread
+}
 #else
+void failed_allocation_inside_a_task() {}
+void failed_allocation_in_the_constructor() {}
 void failed_allocation_queues_nothing() {
     std::cout << "failed-allocation test skipped (Clang ThreadSanitizer)\n";
 }
@@ -272,5 +322,7 @@ int main() {
     rejected_after_shutdown();
     throwing_copy_queues_nothing();
     failed_allocation_queues_nothing();
+    failed_allocation_inside_a_task();
+    failed_allocation_in_the_constructor();
     std::cout << "all tests passed\n";
 }
