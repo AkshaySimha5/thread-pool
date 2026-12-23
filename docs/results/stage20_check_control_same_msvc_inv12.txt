@@ -1,0 +1,19 @@
+2026-12-23T18:54:08+05:30
+Running C:\Users\Akshay\AppData\Local\Temp\claude\s\773066574759\scratchpad\old20\b-msvc\benchmarks\Release\micro_bench.exe
+Run on (24 X 4392 MHz CPU s)
+CPU Caches:
+  L1 Data 48 KiB (x12)
+  L1 Instruction 32 KiB (x12)
+  L2 Unified 1024 KiB (x12)
+  L3 Unified 32768 KiB (x2)
+------------------------------------------------------------------------------------------------------------------
+Benchmark                                                        Time             CPU   Iterations UserCounters...
+------------------------------------------------------------------------------------------------------------------
+BM_Throughput_Post<WorkStealingPool>/1/real_time_mean       397778 ns       273149 ns            7 items_per_second=25.1679M/s submit_share=0.675965 pin=same
+BM_Throughput_Post<WorkStealingPool>/1/real_time_median     397346 ns       268881 ns            7 items_per_second=25.167M/s submit_share=0.663239 pin=same
+BM_Throughput_Post<WorkStealingPool>/1/real_time_stddev      14476 ns        31938 ns            7 items_per_second=904.962k/s submit_share=0.0303977 pin=same
+BM_Throughput_Post<WorkStealingPool>/1/real_time_cv           3.64 %         11.69 %             7 items_per_second=3.60% submit_share=4.50% pin=same
+BM_Throughput_Post<WorkStealingPool>/2/real_time_mean       619328 ns       583991 ns            7 items_per_second=16.1548M/s submit_share=0.910118 pin=same
+BM_Throughput_Post<WorkStealingPool>/2/real_time_median     624563 ns       590480 ns            7 items_per_second=16.0112M/s submit_share=0.905939 pin=same
+BM_Throughput_Post<WorkStealingPool>/2/real_time_stddev      15024 ns        48558 ns            7 items_per_second=398.411k/s submit_share=0.0205521 pin=same
+BM_Throughput_Post<WorkStealingPool>/2/real_time_cv           2.43 %          8.31 %             7 items_per_second=2.47% submit_share=2.26% pin=same

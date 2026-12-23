@@ -68,7 +68,7 @@ Tests are built by default (`-DTHREAD_POOL_BUILD_TESTS=OFF` to skip).
 | `post_batch_test` | `ThreadPool::post_batch`: every task runs (batches of 0 to 1000), copies from an lvalue range or a view and moves from an rvalue container, each batch stays together with several producers, one call wakes enough sleeping workers, the range may use the pool, and nothing is queued after shutdown, when a copy throws, or when any single allocation fails (the test replaces `operator new`; this last check is skipped with Clang's ThreadSanitizer, whose runtime defines `operator new` itself). ctest timeout 120 s | always (unless tests are off) |
 | `post_terminate_test`, `post_batch_terminate_test` | `ThreadPool::post` and `post_batch` (the same program, run with the argument `batch`): an exception escaping a posted task calls `std::terminate`. Runs in its own process; the test's terminate handler exits with 0, so reaching the end of `main` (after 10 s) is the failure | always (unless tests are off) |
 | `stealing_thread_pool_test`, `stealing_post_batch_test`, `stealing_post_terminate_test`, `stealing_post_batch_terminate_test` | The same programs built for `WorkStealingPool` (CMake defines `TEST_POOL`): everything both pools promise | always (unless tests are off) |
-| `work_stealing_pool_test` | What `WorkStealingPool` does differently: trees of tasks that submit tasks, a task that needs another worker to steal from it, batches posted by a task, shutdown while tasks still create tasks (outside calls throw, all workers stay until the end), no starvation of tasks from outside, two pools using each other. A lost wake-up hangs; ctest timeout 120 s | always (unless tests are off) |
+| `work_stealing_pool_test` | What `WorkStealingPool` does differently: trees of tasks that submit tasks, a task that needs another worker to steal from it, batches posted by a task, shutdown while tasks still create tasks (outside calls throw, all workers stay until the end), no starvation of tasks from outside, two pools using each other, and `wait()`: recursive tasks that would deadlock with a blocking wait (1 to 8 workers), how fast a waiting worker is woken by its result or by new work, shutdown during a wait, exceptions and futures from elsewhere. Most lost wake-ups hang; `wait()` looks again every 10 ms by itself, so those tests measure the delay (median of 41 rounds below 4 ms). ctest timeout 300 s | always (unless tests are off) |
 | `baseline_pool_test` | Every benchmark comparison pool (`CvPool`, `StopCbPool`, `SkipNotifyPool`, `SpinPool`, the `AnyCvPool` variants of Stages 5 and 6 and the `StepPool` variants of Stage 8, `StealPool`): results, drain on destruction, repeated immediate construct/destroy, 5000 submit-and-wait round trips, and bursts with pauses (a lost wakeup or a skipped needed notify hangs; ctest enforces a 120 s timeout). For `StealPool` also trees of tasks that post tasks, and a task that can only finish once another worker has stolen from it | only with `-DTHREAD_POOL_BUILD_BENCHMARKS=ON` |
 
 ```powershell
@@ -225,6 +225,14 @@ offset:
 .\build\benchmarks\Release\layout_probe.exe
 ```
 
+`benchmarks/sort_bench` (Stage 20) compares `std::sort` with a parallel
+merge sort that uses `WorkStealingPool::wait()`. It takes the same options
+as `micro_bench` and runs for about half a minute:
+
+```powershell
+.\build\benchmarks\Release\sort_bench.exe --benchmark_repetitions=5 --benchmark_min_time=0.1s --benchmark_report_aggregates_only=true
+```
+
 `benchmarks/batch_latency` (Stage 17) times single `post` calls while
 another thread submits a burst of 100,000 tasks, with `post` or with
 `post_batch` in calls of 100 to 100,000. It takes no arguments, runs for
@@ -253,6 +261,7 @@ work.
 | `BM_Throughput_Counter` | Tasks/sec, completion tracked with an atomic counter; uses `submit` and discards each future. Also reports `submit_share` (and `notify_share`), as below |
 | `BM_Throughput_Post` | The same as `BM_Throughput_Counter`, but with `post` (no future at all). The two share one function, so the gap between them is the cost of the future |
 | `BM_Throughput_PostBatch` | `BM_Throughput_Post` for `ThreadPool` with the same 10,000 tasks posted through `post_batch`; the arguments are workers and tasks per call (Stage 16) |
+| `BM_ForkJoin_Submit` | `BM_ForkJoin` with `submit`, the futures discarded, for `WorkStealingPool` (Stage 20) |
 | `BM_ForkJoin` | Tasks/sec for a binary tree of 16,383 empty tasks in which every inner task posts its two children; for `ThreadPool`, `StopCbPool`, `StealPool` (Stage 18) and `WorkStealingPool` (Stage 19) |
 | `BM_Throughput_Post_AfterBurst` | `BM_Throughput_Post` after the queue has once held 1,000,000 tasks, for `StopCbPool` and `RingPool` (Stage 15) |
 | `BM_Throughput_Futures` | Tasks/sec, every future collected and waited on. Also reports `submit_share` (fraction of the time spent in the submit loop; near 1 means the submitting thread is the bottleneck) and, for `SkipNotifyPool` / `SpinPool`, `notify_share` (fraction of submits that called `notify_one()`) |
@@ -390,6 +399,12 @@ pinned runs; the Stage 18 chart came from:
 
 ```powershell
 .\.venv\Scripts\python tools\plot_bench.py --steal --prefix fork_join --out docs\figures "docs\results\stage18_steal_*.txt"
+```
+
+`--sort` plots the parallel sort's speed-up; the Stage 20 chart came from:
+
+```powershell
+.\.venv\Scripts\python tools\plot_bench.py --sort --prefix sort --out docs\figures "docs\results\stage20_sort_*.txt"
 ```
  `--prefix` puts a name in front of each file,
 for example to keep a later stage's charts beside these. The Stage 1 and

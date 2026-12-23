@@ -34,13 +34,15 @@ and then to benchmark it honestly against established libraries.
   tasks run before workers exit; `submit()` after shutdown throws
 - `WorkStealingPool`: a second pool with the same interface, for tasks that
   create tasks (divide and conquer). Every worker has its own queue and
-  idle workers steal from the others
+  idle workers steal from the others. `wait(future)` lets a task wait for
+  its subtasks: the worker runs other tasks meanwhile, so nothing deadlocks
 
 | | `ThreadPool` | `WorkStealingPool` |
 |---|---|---|
 | Use it when | tasks come from outside the pool | tasks create most of the tasks |
 | Start order | submission order | no overall order |
 | Tasks submitted by tasks during shutdown | throw | accepted and run |
+| A task may wait for its own subtasks | no (can deadlock) | yes, with `wait()` |
 
 ## Usage
 
@@ -104,8 +106,32 @@ int main() {
 }
 ```
 
-In both pools, a task that waits for another task's future can deadlock the
-pool once every worker waits that way.
+A task that needs results from its subtasks waits with `wait()`:
+
+```cpp
+#include <iostream>
+#include "thread_pool/work_stealing_pool.hpp"
+
+long fib(thread_pool::WorkStealingPool& pool, int n) {
+    if (n < 20) return n < 2 ? n : fib(pool, n - 1) + fib(pool, n - 2);
+    auto a = pool.submit([&pool, n] { return fib(pool, n - 1); });
+    const long b = fib(pool, n - 2);
+    pool.wait(a);  // runs other tasks until a is ready
+    return a.get() + b;
+}
+
+int main() {
+    thread_pool::WorkStealingPool pool(4);
+    std::cout << pool.submit([&pool] { return fib(pool, 30); }).get() << '\n';  // 832040
+}
+```
+
+Rules for `wait()` inside a task: wait only for tasks that this task, or
+one it created, submitted to the same pool; do not hold a mutex that other
+tasks lock; and stop splitting at a sensible size, since tasks run while
+waiting are nested on the worker's stack. Without `wait()`, in either pool,
+a task that blocks on another task's future can deadlock the pool once
+every worker blocks that way.
 
 ## Project layout
 
@@ -138,6 +164,7 @@ benchmarks/
                            cache line (Stage 15)
     layout_probe.cpp       throughput by the pool's position within a
                            cache line (Stage 13)
+    sort_bench.cpp         parallel merge sort against std::sort (Stage 20)
     batch_latency.cpp      how long single posts wait while another thread
                            posts large batches (Stage 17)
 docs/build.md              build, test, sanitizer and benchmark commands
@@ -197,9 +224,9 @@ A GitHub Actions workflow ([docs/ci.md](docs/ci.md)) builds and runs
 `ctest` (`task_test`, `thread_pool_test`, `post_batch_test`,
 `post_terminate_test`, `post_batch_terminate_test`, the same four pool
 tests for `WorkStealingPool`, `work_stealing_pool_test`,
-`baseline_pool_test`) on every push to `main`. Run #22 (commit `24ccc47`,
-Stage 18, before `WorkStealingPool`) passed all 11 jobs. Earlier
-milestones: run #21 (commit `3a9f420`, Stage 17); run #20 (commit `6ed1bc8`), the first
+`baseline_pool_test`) on every push to `main`. Run #23 (commit `b55d886`,
+the first with `WorkStealingPool`, Stage 19) passed all 11 jobs. Earlier
+milestones: run #22 (commit `24ccc47`, Stage 18); run #21 (commit `3a9f420`, Stage 17); run #20 (commit `6ed1bc8`), the first
 passing run with `post_batch` (Stage 16); run #18 (commit `b4375a9`, Stage 15); run #17 (commit
 `0a049f1`), the fixed `ThreadPool` layout of Stage 14;
 run #16 (commit `16a3ecf`), `layout_probe` and the
@@ -317,6 +344,18 @@ What this does and does not show:
   create more. When all are asleep, nothing runs and nothing is queued.
   Rejecting tasks submitted by tasks, as `ThreadPool` does, would call
   `std::terminate` in a half-finished divide-and-conquer task.
+- **`WorkStealingPool::wait`: hearing about a result** (Stage 20). A future
+  becomes ready inside the standard library, which cannot notify the pool.
+  So after each task a worker checks whether someone waits, and wakes them.
+  The check sits under a lock the worker takes anyway to get its next task;
+  only a worker about to steal, or leaving `wait()`, pays for an atomic
+  operation. A waiting worker takes from its own queue first, where its
+  subtask most likely is. It also looks again every 10 ms, for futures that
+  no task of this pool makes ready.
+- **`WorkStealingPool::wait`: only for one's own subtasks.** If a worker
+  waiting in task A picks up task B, and B waits for A, neither can go on:
+  A lies underneath B on the same stack. That cannot happen while every
+  task waits only for its descendants.
 - **`WorkStealingPool`: every 64th task a worker looks at the shared queue
   first**, so tasks that keep creating tasks cannot hold up tasks from
   outside forever. The value was not tuned.
@@ -491,8 +530,17 @@ against Skip isolates spinning. How to run: see
     process at a time (`stage18_steal_*`).
   - **Stage 19, the library's `WorkStealingPool`**: as Stage 18, with
     `WorkStealingPool` in place of `StopCbPool` (`stage19_library_*`).
+  - **Stage 20, `WorkStealingPool::wait`**: the cost for code that does not
+    use it, by the same `micro_bench` built with the library of Stage 19
+    ("before") and of Stage 20 ("after"), pinned, 5 invocations each in
+    alternating order. A third set of runs repeats "before" as a control
+    (`stage20_wait_*`; two earlier versions of `wait`: `stage20_first_*`,
+    `stage20_second_*`; one row again, 12 invocations: `stage20_check_*`).
+    `sort_bench`: a parallel merge sort of random 32-bit integers with
+    leaves of at most 16,384 elements, against `std::sort`, not pinned, 3
+    invocations of 5 repetitions (`stage20_sort_*`).
 - Raw output of every stage is in [docs/results/](docs/results/), one set
-  of files per stage (`stage1_*` to `stage19_*`); the tables below were
+  of files per stage (`stage1_*` to `stage20_*`); the tables below were
   copied from those files.
 - **Runs that overlapped with another benchmark run.** The timestamps in
   the raw output show two benchmark processes running at the same time on
@@ -1482,6 +1530,81 @@ logarithmic scale; hollow points have cv ≥ 5%.
 | Clang | not pinned | 8 | 0.12–0.32 | 0.12–0.20 | – (0.52 to 1.16 ⚠) | – (0.63 to 1.43 ⚠) |
 | Clang | not pinned | 24 | 0.09–0.11 | 0.09–0.12 | 1.00 (1) | 1.00 (1) |
 
+### Results: Stage 20, `WorkStealingPool::wait`
+
+**Parallel sort: speed-up over `std::sort`** by number of workers (range
+over the invocations where both rows have cv < 5%, count of 3 in
+brackets):
+
+![Parallel sort speed-up over std::sort](docs/figures/sort_speedup.svg)
+
+| Toolchain | Elements | `std::sort`, ms | 1 | 2 | 4 | 8 | 12 | 24 |
+|---|---|---|---|---|---|---|---|---|
+| MSVC | 65,536 | 2.39–2.40 | 0.82 (1) | 1.85 (3) | 3.02–3.06 (3) | 2.99–3.02 (3) | 2.98–3.02 (3) | 2.96–2.99 (3) |
+| MSVC | 1,048,576 | 49.60–49.70 | 0.99–1.00 (3) | 1.84–1.85 (3) | 2.99–3.04 (3) | 4.24–4.28 (3) | 4.86–4.97 (3) | 5.91–5.98 (3) |
+| MSVC | 16,777,216 | 944.00–949.00 | 0.98 (3) | 1.85–1.86 (3) | 3.12–3.17 (3) | 4.30–4.35 (3) | 5.31–5.52 (2) | 6.64–6.84 (3) |
+| GCC | 65,536 | 2.21–2.21 | – (0.87 to 0.89 ⚠) | 1.81–1.83 (3) | 2.87–2.92 (3) | 2.84–2.86 (3) | 2.80–2.84 (3) | 2.54–2.56 (3) |
+| GCC | 1,048,576 | 43.80–43.80 | 0.92 (3) | 1.71–1.72 (3) | 2.75 (3) | 3.84 (3) | 4.38–4.39 (3) | 4.97–5.03 (3) |
+| GCC | 16,777,216 | 827.00–828.00 | 0.89 (3) | 1.67–1.68 (3) | 2.82–2.83 (3) | 3.92–4.00 (3) | 4.45–4.73 (2) | 5.75–5.82 (2) |
+| Clang | 65,536 | 2.23–2.24 | – (0.94 to 0.98 ⚠) | 2.03–2.06 (3) | 3.44–3.46 (3) | 3.36–3.38 (3) | 3.29–3.31 (3) | 2.92–2.96 (3) |
+| Clang | 1,048,576 | 43.90–44.10 | 1.12–1.13 (3) | 2.12–2.13 (3) | 3.66–3.69 (3) | 5.52–5.57 (3) | 6.55–6.64 (3) | 7.62–7.66 (3) |
+| Clang | 16,777,216 | 825.00–828.00 | 1.16 (3) | 2.23–2.24 (3) | 3.97–4.02 (3) | 5.90–6.09 (3) | 7.64–7.79 (3) | 9.93–10.10 (3) |
+
+**The same with 4,194,304 elements and 12 workers, by leaf size:**
+
+| Toolchain | 64 | 1,024 | 16,384 | 262,144 |
+|---|---|---|---|---|
+| MSVC | 4.71–4.79 (3) | 4.81–4.86 (2) | 4.93–5.19 (3) | 4.83–4.88 (3) |
+| GCC | 1.95–1.97 (3) | 4.21–4.35 (2) | 4.54–4.69 (3) | 4.53–4.58 (3) |
+| Clang | 2.36–2.42 (3) | 7.04–7.19 (3) | 7.40–7.51 (3) | 6.15–6.18 (3) |
+
+**Cost for code that does not call `wait`: throughput after ÷ before**
+(count of 5 in brackets):
+
+| Toolchain | Layout | Workers | `post`, outside | `post`, tree | `submit`, outside | `submit`, tree |
+|---|---|---|---|---|---|---|
+| MSVC | same | 1 | 0.89 (1) | 0.96–0.97 (5) | 0.97–1.01 (5) | 0.99 (1) |
+| MSVC | same | 2 | 0.93–1.04 (5) | 0.96–0.98 (5) | 0.98–1.01 (5) | 0.97–1.05 (2) |
+| MSVC | same | 4 | 0.91–1.05 (4) | 0.95–1.00 (5) | 0.98–1.01 (5) | 0.98 (2) |
+| MSVC | cross | 1 | 0.91–0.99 (3) | 0.97–0.98 (5) | – (0.91 to 1.15 ⚠) | – (0.91 to 1.04 ⚠) |
+| MSVC | cross | 2 | – (0.93 to 1.14 ⚠) | 0.96–0.97 (5) | 0.95–1.02 (5) | 0.92–1.07 (4) |
+| MSVC | cross | 4 | – (0.87 to 1.08 ⚠) | 0.94–1.01 (5) | 0.98–1.03 (5) | 0.97–1.01 (4) |
+| GCC | same | 1 | 0.98–1.06 (3) | 0.97–0.99 (5) | 0.99 (4) | 0.95–1.02 (5) |
+| GCC | same | 2 | 1.03 (1) | 0.96–0.98 (5) | 0.95–1.07 (5) | 0.91–1.08 (3) |
+| GCC | same | 4 | 0.97–1.02 (2) | 0.98–1.00 (4) | – (0.29 to 2.15 ⚠) | 0.95–1.12 (4) |
+| GCC | cross | 1 | – (0.83 to 1.10 ⚠) | 0.98 (5) | 0.99–1.01 (2) | 0.96–1.00 (5) |
+| GCC | cross | 2 | – (0.96 to 1.10 ⚠) | 0.98–1.00 (4) | – (0.83 to 1.17 ⚠) | 0.96–1.04 (4) |
+| GCC | cross | 4 | 0.94–1.04 (2) | 0.98–0.99 (4) | – (0.95 to 1.04 ⚠) | 0.92–1.08 (4) |
+| Clang | same | 1 | 0.92–1.05 (5) | 0.98–0.99 (4) | 0.99–1.00 (4) | 0.98–1.01 (5) |
+| Clang | same | 2 | 1.02 (1) | 0.96–1.00 (5) | 0.96–1.06 (5) | 0.92–1.08 (5) |
+| Clang | same | 4 | 0.95–1.00 (3) | 0.99 (2) | 1.08 (1) | 0.89 (1) |
+| Clang | cross | 1 | – (0.85 to 1.20 ⚠) | 0.97–1.00 (5) | 0.97–1.04 (3) | 0.98–1.01 (4) |
+| Clang | cross | 2 | – (0.92 to 1.06 ⚠) | 0.98–0.99 (4) | 1.03 (1) | 0.98–1.03 (3) |
+| Clang | cross | 4 | 1.03–1.07 (2) | 0.98–1.01 (5) | – (0.94 to 1.07 ⚠) | 0.90–1.07 (5) |
+
+**Control: the old library against itself**, same runs:
+
+| Toolchain | Layout | Workers | `post`, outside | `post`, tree | `submit`, outside | `submit`, tree |
+|---|---|---|---|---|---|---|
+| MSVC | same | 1 | 1.01 (1) | 1.00–1.02 (5) | 0.98–1.08 (5) | 1.00–1.06 (2) |
+| MSVC | same | 2 | 0.93–1.04 (5) | 0.98–1.01 (4) | 1.00–1.03 (5) | 0.96–1.08 (3) |
+| MSVC | same | 4 | 0.93–1.04 (4) | 0.98–1.04 (5) | 0.99–1.01 (5) | – (0.96 to 1.03 ⚠) |
+| MSVC | cross | 1 | 0.96–1.04 (4) | 1.00–1.01 (5) | 0.97 (1) | – (0.98 to 1.06 ⚠) |
+| MSVC | cross | 2 | – (0.95 to 1.05 ⚠) | 0.99–1.00 (5) | 0.97–1.04 (5) | 1.00–1.04 (3) |
+| MSVC | cross | 4 | 1.02 (1) | 1.00–1.02 (5) | 0.98–1.05 (5) | 0.99–1.02 (3) |
+| GCC | same | 1 | 1.00–1.02 (2) | 0.99–1.01 (5) | 0.98–1.00 (3) | 0.98–1.04 (5) |
+| GCC | same | 2 | – (0.95 to 1.04 ⚠) | 0.99–1.00 (5) | 0.98–1.01 (4) | 0.91–0.99 (3) |
+| GCC | same | 4 | 0.99–1.06 (2) | 1.00–1.01 (5) | – (0.67 to 2.23 ⚠) | 0.98–1.02 (2) |
+| GCC | cross | 1 | – (0.84 to 1.10 ⚠) | 0.99–1.00 (5) | 1.00–1.03 (3) | 0.96–1.03 (5) |
+| GCC | cross | 2 | – (0.93 to 1.05 ⚠) | 0.99–1.03 (4) | 0.96 (1) | 0.94–1.09 (3) |
+| GCC | cross | 4 | 1.00 (1) | 0.98–1.00 (5) | – (0.87 to 1.01 ⚠) | 0.94–1.11 (5) |
+| Clang | same | 1 | 0.92–1.07 (4) | 0.98–1.00 (5) | 0.99–1.02 (5) | 0.98–1.01 (5) |
+| Clang | same | 2 | – (0.96 to 1.01 ⚠) | 0.99–1.01 (5) | 0.98–1.04 (3) | 0.94–1.10 (4) |
+| Clang | same | 4 | 0.99–1.01 (4) | 0.96–1.02 (4) | – (0.26 to 4.02 ⚠) | 0.89–1.00 (4) |
+| Clang | cross | 1 | – (0.80 to 1.24 ⚠) | 1.00–1.01 (5) | 0.95–1.05 (3) | 0.98–1.01 (5) |
+| Clang | cross | 2 | – (0.93 to 1.01 ⚠) | 0.97–1.01 (5) | 1.07 (1) | 0.89–0.97 (5) |
+| Clang | cross | 4 | 0.98–1.02 (2) | 0.98–1.02 (5) | 1.01–1.02 (2) | 0.87–0.99 (5) |
+
 ### Results: reproducibility of the key comparisons
 
 Futures, tasks per second, every stage side by side. Stage 1 rows had
@@ -1812,6 +1935,30 @@ cv under 5%.
   7.4x faster on all three toolchains. With `post` from outside it is
   0.88x to 1.04x where stable, lowest on GCC and Clang across groups at 4
   workers (0.88x to 0.96x). So neither pool replaces the other.
+- **Stage 20: with `wait()`, recursive tasks that need results no longer
+  deadlock**, even with one worker, where a blocking wait hangs at once.
+- **Stage 20: the parallel sort is 2.8x to 4.0x faster than `std::sort`
+  with 4 workers and 5.8x to 10.1x with 24**, on 16.8 million elements
+  (*reproduced*). It is the first result here with real work. The best
+  case is Clang, whose sort is already 1.16x faster than `std::sort` with
+  one worker, so part of its gain comes from the merging and not from the
+  threads. 65,536 elements make only four leaves, so more than 4 workers do
+  not help. The last merge runs on one thread, which limits all of them.
+- **Stage 20: too small leaves waste the gain.** With leaves of at most 64
+  elements the sort drops to 1.95x to 2.42x on GCC and Clang, against 4.5x
+  to 7.5x with 16,384. MSVC hardly minds (4.7x to 4.8x against 4.9x to
+  5.2x). Up to 55 tasks were nested on one stack then, against 9 to 12 with
+  16,384 (means over the repetitions of the highest value per run).
+- **Stage 20: the cost of `wait()` for code that does not use it is at or
+  below about 5%.** The rule, set before measuring, was at most 5% slower.
+  The first version signalled with an atomic operation after every
+  `submit` task and failed: 0.84x to 0.91x for `submit` in a task tree on
+  Clang at 1 and 2 workers. The second failed for `post` from outside on
+  MSVC (0.92x to 0.96x at 1 worker). In the current one `submit` cannot be
+  told apart from the control, and `post` in a task tree is about 2%
+  slower (0.94x to 1.01x). One row is on the limit: `post` from outside on
+  MSVC at 1 worker within one group, median 0.95x over 12 more
+  invocations, against 1.02x for the control.
 - **Stage 13: on MSVC the throughput level at 2 and 4 workers is set by
   where the pool sits relative to a cache line** (*reproduced*: 7
   processes, two probe builds, the same fast offsets in each). With the
@@ -2028,6 +2175,10 @@ cv under 5%.
   submit-and-wait round trips that hang on a lost wakeup or a skipped
   needed notify.
 
+- Two of the four places where `WorkStealingPool` checks for waiting
+  workers could be removed without a test noticing (under the shared lock,
+  and before a waiting worker steals). They are kept as a precaution. The
+  test for passing on a wake-up catches its absence only in some runs.
 - `StealPool`'s wake-up needs a lock that the tests alone do not protect:
   without it, `baseline_pool_test` still passed 3 of 3 runs, and hung in 3
   of 3 once a delay widened the window. Removing the notify or the check
@@ -2037,8 +2188,6 @@ cv under 5%.
 
 - Which of `StealPool`'s three differences brings the gain, and whether a
   lock-free Chase-Lev queue adds to it.
-- A waiting worker that runs other tasks, so that a task can wait for
-  another task's future without risking a deadlock.
 - Whether `ThreadPool` should use a 16-byte `Task` (faster across
   groups on GCC and Clang, Stage 13). The cost: a `packaged_task` (16
   bytes in libstdc++, 24 in MSVC's library) no longer fits in an 8-byte
@@ -2111,6 +2260,9 @@ cv under 5%.
       4 workers; `ThreadPool` unchanged (Stage 18)
 - [x] `WorkStealingPool`, work stealing as a second pool class: as fast as
       the prototype (Stage 19)
+- [x] `WorkStealingPool::wait()`: tasks can wait for their subtasks
+      without deadlock; parallel sort 5.8x to 10.1x faster than `std::sort`
+      with 24 workers (Stage 20)
 - [ ] Lock-free (Chase-Lev) queues for it
 - [x] `post` latency beside large batches: `post_batch` does not split
       them (Stage 17)

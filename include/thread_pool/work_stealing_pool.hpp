@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <deque>
@@ -43,7 +44,8 @@ namespace thread_pool {
  *   exception escaping a post() or post_batch() task calls std::terminate.
  * - shutdown() and the destructor drain: every accepted task runs.
  * - A task that blocks until another task of the pool has run can deadlock
- *   the pool, once every worker is blocked that way.
+ *   the pool, once every worker is blocked that way. For the tasks it has
+ *   submitted itself, a task can call wait() instead of blocking.
  *
  * Different from ThreadPool:
  * - Tasks do not start in submission order. Tasks submitted from outside are
@@ -89,6 +91,40 @@ public:
         std::future<R> result = pt.get_future();
         enqueue(std::move(pt));
         return result;
+    }
+
+    /**
+     * @brief Wait until `future` is ready; a worker runs other tasks meanwhile.
+     *
+     * For a task that needs the results of tasks it submitted:
+     *
+     *     auto left = pool.submit(...);
+     *     ...                           // do the other half here
+     *     pool.wait(left);
+     *     use(left.get());
+     *
+     * Called from anywhere but a task of this pool, it is future.wait().
+     *
+     * Rules for calls from a task:
+     * - Wait only for tasks that this task, or a task it created, submitted
+     *   to this pool. The worker may run any task on top of the waiting one.
+     *   If that one in turn waited for the task underneath, neither could go
+     *   on.
+     * - Do not hold a mutex that other tasks lock: the worker may run one of
+     *   them, on the same thread.
+     * - Tasks run this way are nested on the worker's stack, so recursion
+     *   needs a sensible cut-off.
+     *
+     * A future that this pool's submit() did not create also works, but its
+     * result may be noticed up to 10 ms late.
+     */
+    template <typename R>
+    void wait(const std::future<R>& future) {
+        wait_for(future);
+    }
+    template <typename R>
+    void wait(const std::shared_future<R>& future) {
+        wait_for(future);
     }
 
     /// As ThreadPool::post: no future; an escaping exception terminates.
@@ -142,11 +178,15 @@ private:
         alignas(64) std::atomic<std::size_t> size{0};  // tasks.size(), written under mutex
         alignas(16) std::deque<detail::Task> tasks;    // owner: back; thieves: front
         std::mutex mutex;
+        // On a line of its own: how many workers sleep in wait(). Raised
+        // under mutex.
+        alignas(64) std::atomic<std::size_t> waiters{0};
+        std::size_t victim = 0;  // used by the owner only, see steal()
     };
 
     // The pool and queue the calling thread works for, if any.
     struct Current {
-        const WorkStealingPool* pool = nullptr;
+        WorkStealingPool* pool = nullptr;
         Local* local = nullptr;
     };
     static Current& current() noexcept {
@@ -180,11 +220,33 @@ private:
     /// Queue all of `batch`, or none of it.
     void enqueue_batch(std::vector<detail::Task>& batch);
 
+    template <typename Future>
+    void wait_for(const Future& future) {
+        // A deferred future (std::async) never becomes ready by itself.
+        if (current().pool != this ||
+            future.wait_for(std::chrono::seconds(0)) == std::future_status::deferred) {
+            future.wait();
+            return;
+        }
+        help_until([](const void* f) {
+            return static_cast<const Future*>(f)->wait_for(std::chrono::seconds(0)) ==
+                   std::future_status::ready;
+        }, &future);
+    }
+
+    /// Run tasks on this worker until ready(future).
+    void help_until(bool (*ready)(const void*), const void* future);
+
+    /// Wake the workers in wait(), if any; see "Waiting" below. take_own()
+    /// and take_shared() do the same under the lock they need anyway.
+    void announce_results(Local& own);
+    void wake_waiters();
+
     void worker_loop(Local& own);
     bool take_own(Local& own, detail::Task& task);
-    bool take_shared(detail::Task& task);
+    bool take_shared(Local& own, detail::Task& task);
     void pop_shared(detail::Task& task);  // mutex_ held, shared_ not empty
-    bool steal(std::size_t& victim, detail::Task& task);
+    bool steal(Local& own, detail::Task& task);
     bool local_work() const noexcept;
 
     // Sleeping. mutex_ guards the shared queue, the flags and the waiting, so
@@ -200,7 +262,21 @@ private:
     // Finishing. A worker with nothing to do must not leave while another
     // still runs a task, which may create more. So on shutdown the workers go
     // on sleeping and stealing until all of them are asleep: then no task
-    // runs, no queue holds one, and the pool is finished.
+    // runs, no queue holds one, and the pool is finished. A worker sleeping in
+    // wait() counts as a sleeper, but it is in the middle of a task.
+    //
+    // Waiting. A worker sleeping in wait() must also wake when its future gets
+    // ready, which happens inside the standard library:
+    //   finisher: makes the future ready,     then checks its own waiters
+    //   waiter:   raises everyone's waiters,  then looks at the future
+    // The waiter raises each count with a read-modify-write under that
+    // queue's mutex, and waiting_, all while holding mutex_. The finisher
+    // checks one of them in whichever way costs least: under its queue's
+    // mutex when it takes its next task there, under mutex_ when it takes one
+    // from the shared queue, else with a read-modify-write. In each case one
+    // side comes first: if it is the finisher, the waiter sees the ready
+    // future, else the finisher sees the waiter, and notifies as above. The
+    // finisher must check after every task, before it runs anything else.
     std::unique_ptr<Local[]> local_;
     const std::size_t count_;
     alignas(64) std::atomic<std::size_t> shared_size_{0};  // hint, written under mutex_
@@ -209,6 +285,7 @@ private:
     std::condition_variable condition_;
     bool stopping_ = false;  // guarded by mutex_: reject tasks from outside
     bool finished_ = false;  // guarded by mutex_: workers return
+    std::size_t waiting_ = 0;  // guarded by mutex_: sleepers in wait()
     // On a line of its own: every push by a task reads it.
     alignas(64) std::atomic<std::size_t> sleepers_{0};  // written under mutex_
 

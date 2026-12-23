@@ -12,6 +12,7 @@ Usage (from the repo root, with the venv active):
     python tools/plot_bench.py --ratio BM_Throughput_Post BM_Throughput_Counter --prefix post ...
     python tools/plot_bench.py --batch --prefix post_batch "docs/results/stage16_batch_*.txt"
     python tools/plot_bench.py --steal --prefix fork_join "docs/results/stage18_steal_*.txt"
+    python tools/plot_bench.py --sort --prefix sort "docs/results/stage20_sort_*.txt"
 
 --bench picks the benchmark (default BM_Throughput_Futures) and writes one
 chart per metric. --ratio NUM DEN writes a single chart of NUM's throughput
@@ -20,6 +21,7 @@ divided by DEN's, per pool and invocation (hollow if either row has cv >= 5%).
 tasks per call, from the pinned runs (text logs with _same_ or _cross_ in the name).
 --steal writes a single chart of BM_ForkJoin's throughput by worker count,
 ThreadPool against StealPool, from the pinned runs.
+--sort writes a single chart of BM_ParallelSort's speed-up over BM_StdSort.
 
 Patterns are expanded by the script itself, because PowerShell does not expand
 globs for native programs. Toolchain and invocation are taken from the file name
@@ -400,6 +402,61 @@ def plot_steal(paths: list[Path], out: Path) -> bool:
     return True
 
 
+SORT_RE = re.compile(r"^BM_(StdSort|ParallelSort)/(\d+)(?:/(\d+))?/real_time_(mean|cv)\s+([\d.]+)")
+SORT_COLOR = {1 << 16: "#6da7ec", 1 << 20: "#2a78d6", 1 << 24: "#0d366b"}  # small to large
+
+
+def plot_sort(paths: list[Path], out: Path) -> bool:
+    """Speed-up of the parallel sort by workers; one line per size and invocation."""
+    runs: dict[str, list[dict]] = defaultdict(list)
+    for path in paths:
+        rows: dict = defaultdict(dict)  # (elements, workers; 0 = std::sort) -> mean, cv
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            if m := SORT_RE.match(line):
+                rows[int(m.group(2)), int(m.group(3) or 0)][m.group(4)] = float(m.group(5))
+        if rows:
+            runs[toolchain_of(path)].append(rows)
+    if not runs:
+        return False
+    toolchains = [tc for tc in TOOLCHAINS if tc in runs]
+    fig, axes = plt.subplots(1, len(toolchains), sharey=True, squeeze=False,
+                             figsize=(4.2 * len(toolchains), 3.9))
+    for ax, tc in zip(axes[0], toolchains):
+        for rows in runs[tc]:
+            for size, color in SORT_COLOR.items():
+                base = rows[size, 0]
+                workers = sorted(w for n, w in rows if n == size and w > 0)
+                ys = [base["mean"] / rows[size, w]["mean"] for w in workers]
+                ax.plot(workers, ys, "-", color=color, linewidth=1.2, zorder=2)
+                for w, y in zip(workers, ys):
+                    noisy = max(base["cv"], rows[size, w]["cv"]) >= 100 * CV_LIMIT
+                    ax.plot([w], [y], "o", markersize=5, zorder=3, markeredgewidth=1.2,
+                            markeredgecolor=color if noisy else "white",
+                            markerfacecolor="white" if noisy else color)
+        ax.set_title(TOOLCHAIN_LABEL[tc], color=TEXT, fontsize=11, loc="left")
+        style_axes(ax, "log", workers)
+        ax.set_yticks([1, 2, 4, 8])
+        ax.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _p: f"{v:g}x"))
+        ax.minorticks_off()
+        ax.axhline(1.0, color=TEXT_2, linewidth=1, zorder=1)
+        ax.set_xlabel("Workers", color=TEXT_2, fontsize=9)
+    axes[0][0].set_ylabel("Speed-up over std::sort", color=TEXT_2, fontsize=9)
+    handles = [plt.Line2D([], [], color=c, linewidth=2, label=f"{n:,} elements")
+               for n, c in SORT_COLOR.items()]
+    handles.append(plt.Line2D([], [], linestyle="", marker="o", markersize=6,
+                              markerfacecolor="white", markeredgecolor=TEXT_2,
+                              markeredgewidth=1.5, label="cv ≥ 5%"))
+    fig.legend(handles=handles, loc="upper center", ncol=len(handles), frameon=False,
+               fontsize=9, labelcolor=TEXT, bbox_to_anchor=(0.5, 1.0))
+    fig.tight_layout(rect=(0, 0, 1, 0.93))
+    fig.patch.set_facecolor("white")
+    fmt = out.suffix.lstrip(".")
+    fig.savefig(out, format=fmt, dpi=110,
+                metadata={"Date": None} if fmt == "svg" else None)
+    plt.close(fig)
+    return True
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -412,6 +469,8 @@ def main() -> None:
                     help="plot NUM throughput / DEN throughput instead")
     ap.add_argument("--batch", action="store_true",
                     help="plot post_batch / post throughput by tasks per call instead")
+    ap.add_argument("--sort", action="store_true",
+                    help="plot the parallel sort's speed-up over std::sort instead")
     ap.add_argument("--steal", action="store_true",
                     help="plot BM_ForkJoin, ThreadPool against StealPool, instead")
     args = ap.parse_args()
@@ -430,6 +489,12 @@ def main() -> None:
         out = target("ratio")
         if not plot_batch(paths, out):
             raise SystemExit("no _same_ or _cross_ files matched")
+        print(f"wrote {out}")
+        return
+    if args.sort:
+        out = target("speedup")
+        if not plot_sort(paths, out):
+            raise SystemExit("no sort_bench results matched")
         print(f"wrote {out}")
         return
     if args.steal:

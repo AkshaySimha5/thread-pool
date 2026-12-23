@@ -1,0 +1,115 @@
+2026-12-23T18:49:06+05:30
+Running C:\Users\Akshay\AppData\Local\Temp\claude\s\773066574759\scratchpad\b-gpp\benchmarks\sort_bench.exe
+Run on (24 X 4392 MHz CPU s)
+CPU Caches:
+  L1 Data 48 KiB (x12)
+  L1 Instruction 32 KiB (x12)
+  L2 Unified 1024 KiB (x12)
+  L3 Unified 32768 KiB (x2)
+----------------------------------------------------------------------------------------------------------
+Benchmark                                                Time             CPU   Iterations UserCounters...
+----------------------------------------------------------------------------------------------------------
+BM_ParallelSort/1048576/1/real_time_mean              47.5 ms        0.000 ms            5 items_per_second=22.0631M/s max_nesting=6
+BM_ParallelSort/1048576/1/real_time_median            47.7 ms        0.000 ms            5 items_per_second=21.9942M/s max_nesting=6
+BM_ParallelSort/1048576/1/real_time_stddev           0.287 ms        0.000 ms            5 items_per_second=133.342k/s max_nesting=0
+BM_ParallelSort/1048576/1/real_time_cv                0.60 %          0.00 %             5 items_per_second=0.60% max_nesting=0.00%
+BM_StdSort/4194304/real_time_mean                      192 ms          194 ms            5 items_per_second=21.8065M/s
+BM_StdSort/4194304/real_time_median                    192 ms          188 ms            5 items_per_second=21.8212M/s
+BM_StdSort/4194304/real_time_stddev                  0.445 ms         8.56 ms            5 items_per_second=50.3304k/s
+BM_StdSort/4194304/real_time_cv                       0.23 %          4.42 %             5 items_per_second=0.23%
+BM_ParallelSort/16777216/12/real_time_mean             185 ms        0.000 ms            5 items_per_second=91.2688M/s max_nesting=16
+BM_ParallelSort/16777216/12/real_time_median           186 ms        0.000 ms            5 items_per_second=90.4308M/s max_nesting=17
+BM_ParallelSort/16777216/12/real_time_stddev          12.4 ms        0.000 ms            5 items_per_second=6.37492M/s max_nesting=2.44949
+BM_ParallelSort/16777216/12/real_time_cv              6.73 %          0.00 %             5 items_per_second=6.98% max_nesting=15.31%
+BM_StdSort/1048576/real_time_mean                     43.8 ms         42.7 ms            5 items_per_second=23.9166M/s
+BM_StdSort/1048576/real_time_median                   43.8 ms         41.7 ms            5 items_per_second=23.9476M/s
+BM_StdSort/1048576/real_time_stddev                  0.213 ms         4.36 ms            5 items_per_second=115.463k/s
+BM_StdSort/1048576/real_time_cv                       0.49 %         10.20 %             5 items_per_second=0.48%
+BM_ParallelSort/1048576/12/real_time_mean             9.98 ms        0.240 ms            5 items_per_second=105.085M/s max_nesting=5.4
+BM_ParallelSort/1048576/12/real_time_median           9.96 ms        0.000 ms            5 items_per_second=105.274M/s max_nesting=5
+BM_ParallelSort/1048576/12/real_time_stddev          0.102 ms        0.538 ms            5 items_per_second=1.07197M/s max_nesting=0.547723
+BM_ParallelSort/1048576/12/real_time_cv               1.03 %        223.61 %             5 items_per_second=1.02% max_nesting=10.14%
+BM_ParallelSort_Leaf/64/12/real_time_mean             97.7 ms        0.000 ms            5 items_per_second=42.9722M/s max_nesting=49
+BM_ParallelSort_Leaf/64/12/real_time_median           98.8 ms        0.000 ms            5 items_per_second=42.4703M/s max_nesting=52
+BM_ParallelSort_Leaf/64/12/real_time_stddev           2.97 ms        0.000 ms            5 items_per_second=1.34906M/s max_nesting=11.619
+BM_ParallelSort_Leaf/64/12/real_time_cv               3.04 %          0.00 %             5 items_per_second=3.14% max_nesting=23.71%
+BM_StdSort/16777216/real_time_mean                     827 ms          828 ms            5 items_per_second=20.279M/s
+BM_StdSort/16777216/real_time_median                   826 ms          828 ms            5 items_per_second=20.3141M/s
+BM_StdSort/16777216/real_time_stddev                  3.57 ms        0.000 ms            5 items_per_second=87.2235k/s
+BM_StdSort/16777216/real_time_cv                      0.43 %          0.00 %             5 items_per_second=0.43%
+BM_ParallelSort/65536/2/real_time_mean                1.22 ms        0.000 ms            5 items_per_second=53.6797M/s max_nesting=2
+BM_ParallelSort/65536/2/real_time_median              1.21 ms        0.000 ms            5 items_per_second=54.233M/s max_nesting=2
+BM_ParallelSort/65536/2/real_time_stddev             0.026 ms        0.000 ms            5 items_per_second=1.10146M/s max_nesting=0
+BM_ParallelSort/65536/2/real_time_cv                  2.10 %          0.00 %             5 items_per_second=2.05% max_nesting=0.00%
+BM_ParallelSort/16777216/4/real_time_mean              293 ms        0.000 ms            5 items_per_second=57.3351M/s max_nesting=9
+BM_ParallelSort/16777216/4/real_time_median            293 ms        0.000 ms            5 items_per_second=57.1991M/s max_nesting=9
+BM_ParallelSort/16777216/4/real_time_stddev           7.75 ms        0.000 ms            5 items_per_second=1.52129M/s max_nesting=0
+BM_ParallelSort/16777216/4/real_time_cv               2.65 %          0.00 %             5 items_per_second=2.65% max_nesting=0.00%
+BM_ParallelSort/65536/4/real_time_mean               0.765 ms        0.000 ms            5 items_per_second=85.7252M/s max_nesting=1
+BM_ParallelSort/65536/4/real_time_median             0.770 ms        0.000 ms            5 items_per_second=85.1158M/s max_nesting=1
+BM_ParallelSort/65536/4/real_time_stddev             0.013 ms        0.000 ms            5 items_per_second=1.42286M/s max_nesting=0
+BM_ParallelSort/65536/4/real_time_cv                  1.64 %          0.00 %             5 items_per_second=1.66% max_nesting=0.00%
+BM_ParallelSort/65536/24/real_time_mean              0.871 ms        0.000 ms            5 items_per_second=75.2629M/s max_nesting=1
+BM_ParallelSort/65536/24/real_time_median            0.869 ms        0.000 ms            5 items_per_second=75.4234M/s max_nesting=1
+BM_ParallelSort/65536/24/real_time_stddev            0.012 ms        0.000 ms            5 items_per_second=1.01789M/s max_nesting=0
+BM_ParallelSort/65536/24/real_time_cv                 1.36 %          0.00 %             5 items_per_second=1.35% max_nesting=0.00%
+BM_ParallelSort_Leaf/1024/12/real_time_mean           44.7 ms        0.000 ms            5 items_per_second=94.0911M/s max_nesting=25.2
+BM_ParallelSort_Leaf/1024/12/real_time_median         43.6 ms        0.000 ms            5 items_per_second=96.112M/s max_nesting=26
+BM_ParallelSort_Leaf/1024/12/real_time_stddev         2.33 ms        0.000 ms            5 items_per_second=4.7988M/s max_nesting=5.11859
+BM_ParallelSort_Leaf/1024/12/real_time_cv             5.21 %          0.00 %             5 items_per_second=5.10% max_nesting=20.31%
+BM_ParallelSort/1048576/8/real_time_mean              11.4 ms        0.260 ms            5 items_per_second=91.6873M/s max_nesting=6.2
+BM_ParallelSort/1048576/8/real_time_median            11.5 ms        0.000 ms            5 items_per_second=91.0208M/s max_nesting=6
+BM_ParallelSort/1048576/8/real_time_stddev           0.202 ms        0.582 ms            5 items_per_second=1.63952M/s max_nesting=0.447214
+BM_ParallelSort/1048576/8/real_time_cv                1.77 %        223.61 %             5 items_per_second=1.79% max_nesting=7.21%
+BM_ParallelSort_Leaf/262144/12/real_time_mean         42.4 ms         1.04 ms            5 items_per_second=99.0042M/s max_nesting=2
+BM_ParallelSort_Leaf/262144/12/real_time_median       42.6 ms        0.000 ms            5 items_per_second=98.4598M/s max_nesting=2
+BM_ParallelSort_Leaf/262144/12/real_time_stddev      0.466 ms         2.33 ms            5 items_per_second=1.10093M/s max_nesting=0
+BM_ParallelSort_Leaf/262144/12/real_time_cv           1.10 %        223.61 %             5 items_per_second=1.11% max_nesting=0.00%
+BM_ParallelSort_Leaf/16384/12/real_time_mean          42.3 ms         1.04 ms            5 items_per_second=99.3491M/s max_nesting=10
+BM_ParallelSort_Leaf/16384/12/real_time_median        42.3 ms        0.000 ms            5 items_per_second=99.2202M/s max_nesting=10
+BM_ParallelSort_Leaf/16384/12/real_time_stddev        1.37 ms         2.33 ms            5 items_per_second=3.17097M/s max_nesting=1.41421
+BM_ParallelSort_Leaf/16384/12/real_time_cv            3.24 %        223.61 %             5 items_per_second=3.19% max_nesting=14.14%
+BM_ParallelSort/1048576/2/real_time_mean              25.5 ms        0.000 ms            5 items_per_second=41.0723M/s max_nesting=6
+BM_ParallelSort/1048576/2/real_time_median            25.5 ms        0.000 ms            5 items_per_second=41.1426M/s max_nesting=6
+BM_ParallelSort/1048576/2/real_time_stddev           0.101 ms        0.000 ms            5 items_per_second=161.892k/s max_nesting=0
+BM_ParallelSort/1048576/2/real_time_cv                0.39 %          0.00 %             5 items_per_second=0.39% max_nesting=0.00%
+BM_ParallelSort/65536/1/real_time_mean                2.48 ms        0.000 ms            5 items_per_second=26.4985M/s max_nesting=2
+BM_ParallelSort/65536/1/real_time_median              2.49 ms        0.000 ms            5 items_per_second=26.3678M/s max_nesting=2
+BM_ParallelSort/65536/1/real_time_stddev             0.179 ms        0.000 ms            5 items_per_second=1.91391M/s max_nesting=0
+BM_ParallelSort/65536/1/real_time_cv                  7.22 %          0.00 %             5 items_per_second=7.22% max_nesting=0.00%
+BM_ParallelSort/16777216/1/real_time_mean              930 ms        0.000 ms            5 items_per_second=18.043M/s max_nesting=10
+BM_ParallelSort/16777216/1/real_time_median            927 ms        0.000 ms            5 items_per_second=18.1048M/s max_nesting=10
+BM_ParallelSort/16777216/1/real_time_stddev           5.77 ms        0.000 ms            5 items_per_second=111.532k/s max_nesting=0
+BM_ParallelSort/16777216/1/real_time_cv               0.62 %          0.00 %             5 items_per_second=0.62% max_nesting=0.00%
+BM_ParallelSort/16777216/8/real_time_mean              211 ms         3.12 ms            5 items_per_second=79.5182M/s max_nesting=12.6
+BM_ParallelSort/16777216/8/real_time_median            213 ms        0.000 ms            5 items_per_second=78.6544M/s max_nesting=14
+BM_ParallelSort/16777216/8/real_time_stddev           9.58 ms         6.99 ms            5 items_per_second=3.57934M/s max_nesting=4.09878
+BM_ParallelSort/16777216/8/real_time_cv               4.53 %        223.61 %             5 items_per_second=4.50% max_nesting=32.53%
+BM_ParallelSort/1048576/24/real_time_mean             8.71 ms        0.195 ms            5 items_per_second=120.33M/s max_nesting=3.4
+BM_ParallelSort/1048576/24/real_time_median           8.74 ms        0.000 ms            5 items_per_second=119.935M/s max_nesting=3
+BM_ParallelSort/1048576/24/real_time_stddev          0.058 ms        0.437 ms            5 items_per_second=800.725k/s max_nesting=0.547723
+BM_ParallelSort/1048576/24/real_time_cv               0.66 %        223.61 %             5 items_per_second=0.67% max_nesting=16.11%
+BM_StdSort/65536/real_time_mean                       2.21 ms         2.23 ms            5 items_per_second=29.6284M/s
+BM_StdSort/65536/real_time_median                     2.22 ms         2.23 ms            5 items_per_second=29.58M/s
+BM_StdSort/65536/real_time_stddev                    0.014 ms        0.000 ms            5 items_per_second=188.741k/s
+BM_StdSort/65536/real_time_cv                         0.64 %          0.00 %             5 items_per_second=0.64%
+BM_ParallelSort/65536/8/real_time_mean               0.779 ms        0.000 ms            5 items_per_second=84.1466M/s max_nesting=1
+BM_ParallelSort/65536/8/real_time_median             0.782 ms        0.000 ms            5 items_per_second=83.7949M/s max_nesting=1
+BM_ParallelSort/65536/8/real_time_stddev             0.008 ms        0.000 ms            5 items_per_second=886.668k/s max_nesting=0
+BM_ParallelSort/65536/8/real_time_cv                  1.05 %          0.00 %             5 items_per_second=1.05% max_nesting=0.00%
+BM_ParallelSort/16777216/24/real_time_mean             142 ms         3.12 ms            5 items_per_second=117.823M/s max_nesting=17
+BM_ParallelSort/16777216/24/real_time_median           141 ms        0.000 ms            5 items_per_second=118.781M/s max_nesting=17
+BM_ParallelSort/16777216/24/real_time_stddev          4.22 ms         6.99 ms            5 items_per_second=3.44248M/s max_nesting=2.54951
+BM_ParallelSort/16777216/24/real_time_cv              2.96 %        223.61 %             5 items_per_second=2.92% max_nesting=15.00%
+BM_ParallelSort/16777216/2/real_time_mean              494 ms        0.000 ms            5 items_per_second=33.9347M/s max_nesting=10
+BM_ParallelSort/16777216/2/real_time_median            495 ms        0.000 ms            5 items_per_second=33.9265M/s max_nesting=10
+BM_ParallelSort/16777216/2/real_time_stddev          0.880 ms        0.000 ms            5 items_per_second=60.4556k/s max_nesting=0
+BM_ParallelSort/16777216/2/real_time_cv               0.18 %          0.00 %             5 items_per_second=0.18% max_nesting=0.00%
+BM_ParallelSort/65536/12/real_time_mean              0.789 ms        0.000 ms            5 items_per_second=83.0455M/s max_nesting=1
+BM_ParallelSort/65536/12/real_time_median            0.795 ms        0.000 ms            5 items_per_second=82.4333M/s max_nesting=1
+BM_ParallelSort/65536/12/real_time_stddev            0.010 ms        0.000 ms            5 items_per_second=1.0404M/s max_nesting=0
+BM_ParallelSort/65536/12/real_time_cv                 1.24 %          0.00 %             5 items_per_second=1.25% max_nesting=0.00%
+BM_ParallelSort/1048576/4/real_time_mean              15.9 ms        0.000 ms            5 items_per_second=65.9509M/s max_nesting=5.8
+BM_ParallelSort/1048576/4/real_time_median            15.9 ms        0.000 ms            5 items_per_second=65.9434M/s max_nesting=6
+BM_ParallelSort/1048576/4/real_time_stddev           0.110 ms        0.000 ms            5 items_per_second=456.83k/s max_nesting=0.447214
+BM_ParallelSort/1048576/4/real_time_cv                0.69 %          0.00 %             5 items_per_second=0.69% max_nesting=7.71%

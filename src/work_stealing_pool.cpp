@@ -1,5 +1,6 @@
 #include "thread_pool/work_stealing_pool.hpp"
 
+#include <chrono>
 #include <stdexcept>
 
 namespace thread_pool {
@@ -93,12 +94,20 @@ void WorkStealingPool::enqueue_batch(std::vector<detail::Task>& batch) {
 bool WorkStealingPool::take_own(Local& own, detail::Task& task) {
     // Only the owner adds tasks, so 0 here means empty.
     if (own.size.load(std::memory_order_relaxed) == 0) return false;
-    std::lock_guard<std::mutex> lock(own.mutex);
-    if (own.tasks.empty()) return false;  // stolen meanwhile
-    task = std::move(own.tasks.back());
-    own.tasks.pop_back();
-    own.size.store(own.tasks.size(), std::memory_order_relaxed);
-    return true;
+    bool waiters = false;
+    bool taken = false;
+    {
+        std::lock_guard<std::mutex> lock(own.mutex);
+        waiters = own.waiters.load(std::memory_order_relaxed) != 0;
+        if (!own.tasks.empty()) {  // else stolen meanwhile
+            task = std::move(own.tasks.back());
+            own.tasks.pop_back();
+            own.size.store(own.tasks.size(), std::memory_order_relaxed);
+            taken = true;
+        }
+    }
+    if (waiters) wake_waiters();
+    return taken;
 }
 
 void WorkStealingPool::pop_shared(detail::Task& task) {
@@ -107,17 +116,29 @@ void WorkStealingPool::pop_shared(detail::Task& task) {
     shared_size_.store(shared_.size(), std::memory_order_relaxed);
 }
 
-bool WorkStealingPool::take_shared(detail::Task& task) {
+bool WorkStealingPool::take_shared(Local& own, detail::Task& task) {
     // Only a hint; worker_loop checks again under the lock before sleeping.
-    if (shared_size_.load(std::memory_order_relaxed) == 0) return false;
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (shared_.empty()) return false;
-    pop_shared(task);
-    return true;
+    if (shared_size_.load(std::memory_order_relaxed) == 0) {
+        announce_results(own);
+        return false;
+    }
+    bool waiters = false;
+    bool taken = false;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        waiters = waiting_ != 0;
+        if (!shared_.empty()) {
+            pop_shared(task);
+            taken = true;
+        }
+    }
+    if (waiters) condition_.notify_all();
+    return taken;
 }
 
-// Starts at `victim`, the queue the last theft succeeded at.
-bool WorkStealingPool::steal(std::size_t& victim, detail::Task& task) {
+// Starts at own.victim, the queue the last theft succeeded at.
+bool WorkStealingPool::steal(Local& own, detail::Task& task) {
+    std::size_t& victim = own.victim;
     for (std::size_t k = 0; k < count_; ++k) {
         Local& other = local_[victim];
         if (other.size.load(std::memory_order_relaxed) != 0) {
@@ -141,21 +162,75 @@ bool WorkStealingPool::local_work() const noexcept {
     return false;
 }
 
+void WorkStealingPool::announce_results(Local& own) {
+    // A read-modify-write, not a load: see "Waiting" in the header.
+    if (own.waiters.fetch_add(0, std::memory_order_acq_rel) != 0) wake_waiters();
+}
+
+void WorkStealingPool::wake_waiters() {
+    { std::lock_guard<std::mutex> lock(mutex_); }
+    // All of them: only the one concerned knows whose future is ready.
+    condition_.notify_all();
+}
+
+void WorkStealingPool::help_until(bool (*ready)(const void*), const void* future) {
+    // Only for futures that no worker of this pool makes ready.
+    constexpr auto kRecheck = std::chrono::milliseconds(10);
+    Local& own = *current().local;
+    while (!ready(future)) {
+        detail::Task task;
+        // The own queue first: it most likely holds the task waited for, and
+        // running that nests no deeper than a plain recursive call. The
+        // shared queue last, as it starts unrelated work.
+        bool found = take_own(own, task);
+        if (!found) {
+            announce_results(own);
+            found = steal(own, task) || take_shared(own, task);
+        }
+        if (found) {
+            task();
+            continue;
+        }
+        std::unique_lock<std::mutex> lock(mutex_);
+        sleepers_.fetch_add(1, std::memory_order_seq_cst);
+        ++waiting_;
+        for (std::size_t i = 0; i < count_; ++i) {
+            std::lock_guard<std::mutex> local_lock(local_[i].mutex);
+            local_[i].waiters.fetch_add(1, std::memory_order_acq_rel);
+        }
+        const auto work = [&] { return !shared_.empty() || local_work(); };
+        condition_.wait_for(lock, kRecheck, [&] { return ready(future) || work(); });
+        for (std::size_t i = 0; i < count_; ++i) {
+            local_[i].waiters.fetch_sub(1, std::memory_order_relaxed);
+        }
+        --waiting_;
+        sleepers_.fetch_sub(1, std::memory_order_seq_cst);
+        // This worker may have received the notify for a new task, but goes
+        // back to its own: pass it on.
+        const bool pass_on = work();
+        lock.unlock();
+        if (pass_on) condition_.notify_one();
+    }
+    // The last task run here may have been waited for by another worker.
+    announce_results(own);
+}
+
 void WorkStealingPool::worker_loop(Local& own) {
     current() = {this, &own};
-    auto victim = static_cast<std::size_t>(&own - local_.get());
+    own.victim = static_cast<std::size_t>(&own - local_.get());
     unsigned taken = 0;
 
     while (true) {
         detail::Task task;
         const bool shared_first = ++taken % kSharedFirstEvery == 0;
-        if (!(shared_first && take_shared(task)) && !take_own(own, task) &&
-            !take_shared(task) && !steal(victim, task)) {
+        if (!(shared_first && take_shared(own, task)) && !take_own(own, task) &&
+            !take_shared(own, task) && !steal(own, task)) {
             std::unique_lock<std::mutex> lock(mutex_);
             sleepers_.fetch_add(1, std::memory_order_seq_cst);
             condition_.wait(lock, [&] {
                 return !shared_.empty() || local_work() || finished_ ||
-                       (stopping_ && sleepers_.load(std::memory_order_relaxed) == count_);
+                       (stopping_ && waiting_ == 0 &&
+                        sleepers_.load(std::memory_order_relaxed) == count_);
             });
             if (!shared_.empty()) {
                 sleepers_.fetch_sub(1, std::memory_order_seq_cst);
@@ -163,7 +238,8 @@ void WorkStealingPool::worker_loop(Local& own) {
             } else if (local_work()) {
                 sleepers_.fetch_sub(1, std::memory_order_seq_cst);
                 continue;  // steal it
-            } else if (finished_ || (stopping_ && sleepers_.load(std::memory_order_relaxed) == count_)) {
+            } else if (finished_ || (stopping_ && waiting_ == 0 &&
+                                     sleepers_.load(std::memory_order_relaxed) == count_)) {
                 // All workers are here, so no task runs and none is queued.
                 finished_ = true;
                 lock.unlock();

@@ -182,7 +182,8 @@ void BM_Throughput_PostBatch(benchmark::State& state) {
 // counters are allocated once; each task captures a pointer and an index.
 constexpr std::uint32_t kTreeNodes = (1u << 14) - 1;
 
-template <typename Pool>
+// kSubmit: the same with submit(), the futures discarded (Stage 20).
+template <typename Pool, bool kSubmit = false>
 struct ForkJoin {
     Pool* pool = nullptr;
     std::unique_ptr<std::atomic<int>[]> open{new std::atomic<int>[kTreeNodes]};  // children not complete
@@ -192,8 +193,13 @@ struct ForkJoin {
         const std::uint32_t left = 2 * i + 1;
         if (left < kTreeNodes) {
             open[i].store(2, std::memory_order_relaxed);
-            pool->post([this, left] { run(left); });
-            pool->post([this, left] { run(left + 1); });
+            if constexpr (kSubmit) {
+                pool->submit([this, left] { run(left); });
+                pool->submit([this, left] { run(left + 1); });
+            } else {
+                pool->post([this, left] { run(left); });
+                pool->post([this, left] { run(left + 1); });
+            }
             return;
         }
         // A leaf: report upwards while this was the last child.
@@ -206,9 +212,9 @@ struct ForkJoin {
     }
 };
 
-template <typename Pool>
-void BM_ForkJoin(benchmark::State& state) {
-    ForkJoin<Pool> tree;  // before the pool: it outlives the workers
+template <typename Pool, bool kSubmit = false>
+void fork_join(benchmark::State& state) {
+    ForkJoin<Pool, kSubmit> tree;  // before the pool: it outlives the workers
     const auto workers = static_cast<std::size_t>(state.range(0));
     const auto pin_mode = bench::pin::mode_from_env();
     const auto threads_before = bench::pin::thread_ids();
@@ -226,6 +232,16 @@ void BM_ForkJoin(benchmark::State& state) {
         tree.done.wait(false, std::memory_order_acquire);
     }
     state.SetItemsProcessed(state.iterations() * kTreeNodes);
+}
+
+template <typename Pool>
+void BM_ForkJoin(benchmark::State& state) {
+    fork_join<Pool>(state);
+}
+
+template <typename Pool>
+void BM_ForkJoin_Submit(benchmark::State& state) {
+    fork_join<Pool, true>(state);
 }
 
 // The sizes divide kBatch.
@@ -424,5 +440,8 @@ BENCHMARK_TEMPLATE(BM_Throughput_Counter, StealPool)->Apply(ThreadArgs)->UseReal
 // Stage 19: the library's version of StealPool.
 BENCHMARK_TEMPLATE(BM_ForkJoin, WorkStealingPool)->Apply(ThreadArgs)->UseRealTime();
 BENCHMARK_TEMPLATE(BM_Throughput_Post, WorkStealingPool)->Apply(ThreadArgs)->UseRealTime();
+// Stage 20: what wait() adds to submit().
+BENCHMARK_TEMPLATE(BM_ForkJoin_Submit, WorkStealingPool)->Apply(ThreadArgs)->UseRealTime();
+BENCHMARK_TEMPLATE(BM_Throughput_Counter, WorkStealingPool)->Apply(ThreadArgs)->UseRealTime();
 
 BENCHMARK_MAIN();

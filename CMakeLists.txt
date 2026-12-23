@@ -77,6 +77,8 @@ if (THREAD_POOL_BUILD_TESTS)
   set_tests_properties(stealing_thread_pool_test stealing_post_batch_test work_stealing_pool_test PROPERTIES
     TIMEOUT 120
     ENVIRONMENT "TSAN_OPTIONS=suppressions=${PROJECT_SOURCE_DIR}/tsan.supp")
+  # Many rounds of sleeping and waking, and far slower under a sanitizer.
+  set_tests_properties(work_stealing_pool_test PROPERTIES TIMEOUT 300)
   set_tests_properties(stealing_post_terminate_test stealing_post_batch_terminate_test PROPERTIES TIMEOUT 60)
 endif()
 

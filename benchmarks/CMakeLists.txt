@@ -41,7 +41,11 @@ target_link_libraries(layout_probe PRIVATE thread_pool)
 add_executable(batch_latency batch_latency.cpp)
 target_link_libraries(batch_latency PRIVATE thread_pool)
 
-set(_bench_targets micro_bench layout_probe batch_latency)
+# Stage 20: a parallel merge sort with WorkStealingPool::wait().
+add_executable(sort_bench sort_bench.cpp)
+target_link_libraries(sort_bench PRIVATE thread_pool benchmark::benchmark)
+
+set(_bench_targets micro_bench layout_probe batch_latency sort_bench)
 
 # The baseline pools are only useful if they are correct.
 if (THREAD_POOL_BUILD_TESTS)
@@ -57,6 +61,11 @@ endif()
 foreach(t IN LISTS _bench_targets)
   if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(${t} PRIVATE -Wall -Wextra -Wconversion -Wsign-conversion)
+    # Without optimisation, the many template instances exceed the number of
+    # sections an ordinary Windows object file can have ("file too big").
+    if (MINGW)
+      target_compile_options(${t} PRIVATE -Wa,-mbig-obj)
+    endif()
   elseif (CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
     target_compile_options(${t} PRIVATE /permissive- /W4)
   endif()
