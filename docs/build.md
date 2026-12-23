@@ -64,7 +64,7 @@ Tests are built by default (`-DTHREAD_POOL_BUILD_TESTS=OFF` to skip).
 | ctest name | What it checks | Built when |
 |---|---|---|
 | `task_test` | `detail::Task`, the small-buffer task type: which callables are stored inline and which on the heap, every object constructed is destroyed once through moves and move assignments (both storage kinds), move-only callables, a `packaged_task` result, empty Tasks, and a callable whose copy throws (no leak). ctest timeout 60 s | always (unless tests are off) |
-| `thread_pool_test` | `ThreadPool`: results, exceptions, move-only arguments, `post` (all tasks run, arguments and move-only callables, FIFO order with one worker, rejected after shutdown), concurrent submitters, drain on shutdown, submit after shutdown, plus the same stress loops as `baseline_pool_test` (repeated construct/destroy, 5000 round trips, bursts with pauses; ctest enforces a 120 s timeout) | always (unless tests are off) |
+| `thread_pool_test` | `ThreadPool`: results, exceptions, move-only arguments, `post` (all tasks run, arguments and move-only callables, FIFO order with one worker, rejected after shutdown), concurrent submitters, drain on shutdown, submit after shutdown, 64-byte alignment on the stack and the heap, plus the same stress loops as `baseline_pool_test` (repeated construct/destroy, 5000 round trips, bursts with pauses; ctest enforces a 120 s timeout) | always (unless tests are off) |
 | `post_terminate_test` | `ThreadPool::post`: an exception escaping a posted task calls `std::terminate`. Runs in its own process; the test's terminate handler exits with 0, so reaching the end of `main` (after 10 s) is the failure | always (unless tests are off) |
 | `baseline_pool_test` | Every benchmark comparison pool (`CvPool`, `StopCbPool`, `SkipNotifyPool`, `SpinPool`, the `AnyCvPool` variants of Stages 5 and 6 and the `StepPool` variants of Stage 8): results, drain on destruction, repeated immediate construct/destroy, 5000 submit-and-wait round trips, and bursts with pauses (a lost wakeup or a skipped needed notify hangs; ctest enforces a 120 s timeout) | only with `-DTHREAD_POOL_BUILD_BENCHMARKS=ON` |
 
@@ -204,8 +204,10 @@ Remove-Item Env:BENCH_PIN
 ```
 
 `benchmarks/layout_probe` (built with the benchmarks, Stage 13) runs the
-`post` loop for `StopCbPool` and `RingPool` with the pool placed at each
-8-byte offset within a cache line, pinned as `same` on Windows. It takes
+`post` loop for `StopCbPool`, `RingPool` and `ThreadPool` with the pool
+placed at each 8-byte offset within a cache line, pinned as `same` on
+Windows. `ThreadPool` is aligned to 64 bytes since Stage 14, so only
+offset 0 applies to it and the other rows show `-`. The probe takes
 no arguments and prints one line per worker count, counter placement and
 offset:
 

@@ -1,0 +1,19 @@
+2026-12-23T12:56:19+05:30
+Running C:\Users\Akshay\AppData\Local\Temp\claude\s\773066574759\scratchpad\stage14\after\micro_clang.exe
+Run on (24 X 4392 MHz CPU s)
+CPU Caches:
+  L1 Data 48 KiB (x12)
+  L1 Instruction 32 KiB (x12)
+  L2 Unified 1024 KiB (x12)
+  L3 Unified 32768 KiB (x2)
+----------------------------------------------------------------------------------------------------------------
+Benchmark                                                      Time             CPU   Iterations UserCounters...
+----------------------------------------------------------------------------------------------------------------
+BM_Throughput_Counter<ThreadPool>/24/real_time_mean     62991414 ns     23871528 ns            3 items_per_second=158.766k/s submit_share=0.999931
+BM_Throughput_Counter<ThreadPool>/24/real_time_median   62770133 ns     24739583 ns            3 items_per_second=159.311k/s submit_share=0.999934
+BM_Throughput_Counter<ThreadPool>/24/real_time_stddev     718900 ns      2710503 ns            3 items_per_second=1.80339k/s submit_share=18.0055u
+BM_Throughput_Counter<ThreadPool>/24/real_time_cv           1.14 %         11.35 %             3 items_per_second=1.14% submit_share=0.00%
+BM_Throughput_Post<ThreadPool>/24/real_time_mean        66675622 ns     26041667 ns            3 items_per_second=152.609k/s submit_share=0.999908
+BM_Throughput_Post<ThreadPool>/24/real_time_median      61308500 ns     26041667 ns            3 items_per_second=163.11k/s submit_share=0.999919
+BM_Throughput_Post<ThreadPool>/24/real_time_stddev      11202347 ns      5208333 ns            3 items_per_second=23.4867k/s submit_share=42.2509u
+BM_Throughput_Post<ThreadPool>/24/real_time_cv             16.80 %         20.00 %             3 items_per_second=15.39% submit_share=0.00%

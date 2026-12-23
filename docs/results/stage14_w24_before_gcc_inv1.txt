@@ -1,0 +1,19 @@
+2026-12-23T12:55:22+05:30
+Running C:\Users\Akshay\AppData\Local\Temp\claude\s\773066574759\scratchpad\stage14\before\micro_gcc.exe
+Run on (24 X 4392 MHz CPU s)
+CPU Caches:
+  L1 Data 48 KiB (x12)
+  L1 Instruction 32 KiB (x12)
+  L2 Unified 1024 KiB (x12)
+  L3 Unified 32768 KiB (x2)
+----------------------------------------------------------------------------------------------------------------
+Benchmark                                                      Time             CPU   Iterations UserCounters...
+----------------------------------------------------------------------------------------------------------------
+BM_Throughput_Counter<ThreadPool>/24/real_time_mean     61233897 ns     26041667 ns            3 items_per_second=163.312k/s submit_share=0.999923
+BM_Throughput_Counter<ThreadPool>/24/real_time_median   61052840 ns     26562500 ns            3 items_per_second=163.793k/s submit_share=0.999925
+BM_Throughput_Counter<ThreadPool>/24/real_time_stddev     343367 ns      2386758 ns            3 items_per_second=912.843/s submit_share=3.74052u
+BM_Throughput_Counter<ThreadPool>/24/real_time_cv           0.56 %          9.17 %             3 items_per_second=0.56% submit_share=0.00%
+BM_Throughput_Post<ThreadPool>/24/real_time_mean        59938025 ns     15625000 ns            3 items_per_second=166.849k/s submit_share=0.99993
+BM_Throughput_Post<ThreadPool>/24/real_time_median      59748600 ns     11718750 ns            3 items_per_second=167.368k/s submit_share=0.999926
+BM_Throughput_Post<ThreadPool>/24/real_time_stddev        580883 ns      6765823 ns            3 items_per_second=1.61021k/s submit_share=26.7231u
+BM_Throughput_Post<ThreadPool>/24/real_time_cv              0.97 %         43.30 %             3 items_per_second=0.97% submit_share=0.00%

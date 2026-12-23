@@ -2,15 +2,16 @@
 // relative to 64-byte cache lines?
 //
 // Runs the BM_Throughput_Post loop (post an empty task kBatch times, wait for
-// all of them) for StopCbPool and RingPool at 2 and 4 workers, with the pool
-// constructed at each 8-byte offset 0..56 within a cache line of one
-// page-aligned buffer. The benchmark's `remaining` counter is placed either
+// all of them) for StopCbPool, RingPool and (since Stage 14) ThreadPool at 2
+// and 4 workers, with the pool constructed at each 8-byte offset 0..56
+// within a cache line of one page-aligned buffer. The benchmark's `remaining` counter is placed either
 // right before the pool ("adjacent", as on the stack in micro_bench) or on
 // its own lines ("apart"). On Windows the threads are pinned as with
 // BENCH_PIN=same (pinning.hpp); elsewhere they are not pinned.
 //
 // Output: one line per (workers, placement, offset) with the median items/s
-// of five timed runs of 10 batches each, after 10 warm-up batches.
+// of five timed runs of 10 batches each, after 10 warm-up batches. "-" means
+// the pool's alignment does not allow that offset.
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -21,6 +22,7 @@
 
 #include "baseline_pool.hpp"
 #include "pinning.hpp"
+#include "thread_pool/thread_pool.hpp"
 
 namespace {
 
@@ -58,10 +60,19 @@ double median_rate(unsigned char* buf, std::size_t counter_at, std::size_t pool_
     return rates[rates.size() / 2];
 }
 
+template <typename Pool>
+void print_rate(const char* name, unsigned char* buf, std::size_t counter_at, std::size_t pool_at,
+                std::size_t workers) {
+    if (pool_at % alignof(Pool) != 0) {
+        std::printf("  %s      -", name);
+    } else {
+        std::printf("  %s %6.2fM", name, median_rate<Pool>(buf, counter_at, pool_at, workers) / 1e6);
+    }
+}
+
 }  // namespace
 
 int main() {
-    static_assert(alignof(bench::StopCbPool) <= 8 && alignof(bench::RingPool) <= 8);
     constexpr std::size_t kPage = 4096;
     auto* buf = static_cast<unsigned char*>(::operator new(2 * kPage, std::align_val_t{kPage}));
     std::printf("pool offset = the pool's start, in bytes past a cache-line boundary\n");
@@ -71,10 +82,11 @@ int main() {
                 // adjacent: counter in the 8 bytes before the pool
                 const std::size_t pool_at = kLine + offset;
                 const std::size_t counter_at = adjacent ? pool_at - 8 : kPage;
-                const double a = median_rate<bench::StopCbPool>(buf, counter_at, pool_at, workers);
-                const double b = median_rate<bench::RingPool>(buf, counter_at, pool_at, workers);
-                std::printf("workers %zu  %-8s  pool offset %2zu  StopCbPool %6.2fM  RingPool %6.2fM\n", workers,
-                            adjacent ? "adjacent" : "apart", offset, a / 1e6, b / 1e6);
+                std::printf("workers %zu  %-8s  pool offset %2zu", workers, adjacent ? "adjacent" : "apart", offset);
+                print_rate<bench::StopCbPool>("StopCbPool", buf, counter_at, pool_at, workers);
+                print_rate<bench::RingPool>("RingPool", buf, counter_at, pool_at, workers);
+                print_rate<thread_pool::ThreadPool>("ThreadPool", buf, counter_at, pool_at, workers);
+                std::printf("\n");
                 std::fflush(stdout);
             }
         }

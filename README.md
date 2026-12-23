@@ -135,9 +135,10 @@ the option is ignored. Sanitizers therefore run on Linux in CI.
 A GitHub Actions workflow ([docs/ci.md](docs/ci.md)) builds and runs
 `ctest` (`task_test`, `thread_pool_test`, `post_terminate_test`,
 `baseline_pool_test`)
-on every push to `main`. Run #15 (commit `7261810`, the first with
-`RingQueue` and its test, Stage 12) passed all 11 jobs. Earlier
-milestones: run #14 (commit `2f696d1`), the benchmark thread pinning of
+on every push to `main`. Run #16 (commit `16a3ecf`, the first with
+`layout_probe` and the `BasicTask` template of Stage 13) passed all 11
+jobs. Earlier milestones: run #15 (commit `7261810`), `RingQueue` and
+its test (Stage 12); run #14 (commit `2f696d1`), the benchmark thread pinning of
 Stage 11; run #12 (commit `2ad39ed`), the
 small-buffer `Task` of Stage 10 and `task_test`; run #10 (commit
 `9420db8`), `Task` built under the lock (Stage 9); run #6 (commit `8b9b0a4`), the `stop_callback` design of
@@ -178,6 +179,11 @@ What this does and does not show:
   order, so the jthreads (which request stop and join) are torn down
   before the queue, mutex and condition variable they use. This also makes
   a constructor that fails partway clean up correctly.
+- **The pool starts at a cache line, with its members at fixed
+  positions** (since Stage 14): `stopping_` at byte 0 (`alignas(64)`), the
+  queue at byte 16, then the mutex and condition variable. On MSVC,
+  throughput at 1 to 4 workers depends on that position, and it used to
+  change with the pool's address. `alignof(ThreadPool)` is therefore 64.
 - **A plain `condition_variable` plus one `stop_callback` per worker**
   (since Stage 7). The callback locks the queue mutex, releases it, then
   calls `notify_all()`. The brief lock is what prevents a lost wake-up: a
@@ -351,8 +357,21 @@ against Skip isolates spinning. How to run: see
       benchmark's counter either just before the pool or on its own
       lines, pinned to one group on Windows; 3 processes on MSVC, 2 on GCC
       and Clang (`stage13_layout_*`).
+  - **Stage 14, `ThreadPool`'s layout**, one process at a time, pinned
+    `same` unless stated:
+    - `layout_probe` with the unchanged `ThreadPool`, 3 processes, and
+      with the new one, 1 process, MSVC (`stage14_layout_*`).
+    - Candidate layouts in a scratch copy of `ThreadPool`, `post` at 1, 2
+      and 4 workers, `same` and `cross`, medians of 5 short runs per
+      process; two runs of 3 to 5 alternating rounds
+      (`stage14_variants_*`).
+    - `micro_bench` built before and after the change, run alternately
+      with 3 repetitions: `post` on MSVC in 12 processes each
+      (`stage14_levels_*`); `post` on GCC and Clang and `submit` on all
+      three, 5 invocations each (`stage14_check_*`); 24 workers, not
+      pinned, 3 invocations each (`stage14_w24_*`).
 - Raw output of every stage is in [docs/results/](docs/results/), one set
-  of files per stage (`stage1_*` to `stage13_*`); the tables below were
+  of files per stage (`stage1_*` to `stage14_*`); the tables below were
   copied from those files.
 - **Runs that overlapped with another benchmark run.** The timestamps in
   the raw output show two benchmark processes running at the same time on
@@ -1067,6 +1086,48 @@ mutex at byte 56 or 0 of a cache line in both pools. On GCC and Clang the
 offset made no difference (4 workers flat within 0.2M; 2 workers 6.2M to
 8.7M with no pattern by offset).
 
+### Results: Stage 14, `ThreadPool`'s layout
+
+**The unchanged `ThreadPool` in `layout_probe`**, MSVC, millions of
+items/s, range over 3 processes and both counter placements:
+
+| Pool offset (bytes) | 0 | 8 | 16 | 24 | 32 | 40 | 48 | 56 |
+|---|---|---|---|---|---|---|---|---|
+| 2 workers | 12.2–13.9 | 11.7–13.4 | **16.0–23.0** | **14.0–16.4** | 12.6–13.7 | 11.9–13.7 | 13.2–13.8 | 12.9–14.0 |
+| 4 workers | 6.6–7.0 | 6.3–6.8 | **7.5–8.8** | **7.3–8.2** | 6.6–7.2 | 6.7–7.1 | 6.5–7.2 | 6.8–7.3 |
+
+**Two candidate layouts**, MSVC, median of 3 rounds, millions of items/s:
+
+| Layout | `same`, 1 / 2 / 4 workers | `cross`, 1 / 2 / 4 workers |
+|---|---|---|
+| Before, average over the 8 offsets | 21.7 / 14.4 / 7.5 | 15.0 / 8.2 / 1.8 |
+| `alignas(64)` on the mutex | 24.7 / 15.8 / 8.7 | 15.7 / 9.5 / 2.2 |
+| Flag at byte 0, queue at byte 16 (chosen) | 26.2 / 18.1 / 8.7 | 15.9 / 10.5 / 2.6 |
+
+On GCC and Clang both layouts were within 0.92x to 1.09x of the average
+over the offsets.
+
+**`ThreadPool` before and after**, MSVC, `post`, 12 processes each,
+millions of items/s:
+
+| Workers | Before | After |
+|---|---|---|
+| 1 | 17.7–26.1 | 22.3–26.3 |
+| 2 | 12.4–13.9 in 9 processes, 16.1–16.5 in 3 | 15.0–16.7 |
+| 4 | 6.7–7.4 in 9 processes, 8.4–8.6 in 3 | 7.7–8.5 |
+
+**After ÷ before elsewhere** (range over the invocations where both rows
+have cv < 5%, count of 5 in brackets, of 3 at 24 workers):
+
+| Benchmark | 1 worker | 2 workers | 4 workers | 24 workers |
+|---|---|---|---|---|
+| GCC, `post` | 0.91–1.01 (4) | 1.04–1.06 (3) | 0.94–1.06 (5) | 0.99–1.01 (2) |
+| Clang, `post` | 0.93–0.98 (3) | 1.02–1.03 (2) | 1.04–1.08 (3) | 0.98–1.05 (2) |
+| GCC, `submit` | 0.93–0.98 (4) | 0.97–1.00 (4) | 0.99–1.03 (3) | 0.96–1.02 (3) |
+| Clang, `submit` | 0.95–1.00 (5) | 1.00–1.05 (4) | 1.02 (2) | 0.95–1.06 (3) |
+| MSVC, `submit` | 0.92–1.05 (5) | 0.93–1.08 (4) | 0.96–1.14 (5) | 1.01–1.04 (3) |
+| MSVC, `post` | see above | see above | see above | 0.88–1.01 (3) |
+
 ### Results: reproducibility of the key comparisons
 
 Futures, tasks per second, every stage side by side. Stage 1 rows had
@@ -1339,9 +1400,18 @@ cv under 5%.
   offsets 8 bytes later (medians 1.17x and 1.25x). The pool's stack position changes from process to
   process, which is why `micro_bench` showed different levels in
   different processes (Stages 11 and 12). The probe cannot tell the
-  mutex from the condition variable that follows it. `ThreadPool` has
-  the same member order as `StopCbPool`, so it should behave the same
-  (not measured). No such effect on GCC or Clang.
+  mutex from the condition variable that follows it. `ThreadPool`
+  behaved the same until Stage 14. No such effect on GCC or Clang.
+- **Stage 14: fixing `ThreadPool`'s layout removes the slow level on
+  MSVC** (*reproduced*: 12 processes each). `post` at 2 workers ran at
+  12.4M to 13.9M items/s in 9 of 12 processes before, and at 15.0M to
+  16.7M in all 12 after; at 4 workers 6.7M to 7.4M in 9 of 12 before, 7.7M
+  to 8.5M in all 12 after. Processes that were already fast gained
+  nothing. `submit` on MSVC did not change clearly. The cost: at 1 worker
+  on GCC and Clang most ratios are slightly below 1 (0.91x to 1.01x for
+  `post`, 0.93x to 1.00x for `submit`). The comparison pools keep their
+  old layout, so on MSVC `ThreadPool` ÷ `StopCbPool` now also contains
+  this effect.
 - **Stage 13: across groups, a smaller `Task` is faster on GCC and
   Clang** (*reproduced*: 16-byte ÷ 32-byte 1.16x to 1.26x at 4 workers
   with either queue, 1.12x to 1.24x at 1 worker with the deque, all 3
@@ -1532,11 +1602,8 @@ cv under 5%.
 
 ### Next experiments
 
-- Fix the MSVC layout effect in `ThreadPool`: align the mutex to a
-  cache line (`alignas(64)`, which puts it at byte 0, one of the fast
-  positions in Stage 13), measure `ThreadPool` and `StopCbPool` with
-  `layout_probe` and `micro_bench` on all three toolchains, and check
-  that the level no longer changes between processes.
+- Give the comparison pools the fixed layout of Stage 14 too, so that
+  comparisons between pools on MSVC no longer depend on their addresses.
 - With the layout fixed, decide whether `ThreadPool` should use
   `RingQueue` (Stage 12: faster on GCC and Clang within one group;
   MSVC comparisons there were mixed by the layout levels).
@@ -1599,6 +1666,8 @@ cv under 5%.
 - [x] Small-buffer storage in `Task`: 24-byte inline buffer; `post`
       about 1.5x on MSVC at 1 worker and 1.13x to 1.45x at 24; 2 to 4
       workers not yet measured cleanly (Stage 10)
+- [x] Fix `ThreadPool`'s member layout: the slow level on MSVC at 2 and 4
+      workers is gone (Stages 13 and 14)
 - [ ] Per-worker deques with work stealing (Chase-Lev), benchmarked on
       recursive fork-join workloads
 - [ ] Latency percentiles (p50 / p99 / p999)

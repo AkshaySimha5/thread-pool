@@ -1,0 +1,35 @@
+2026-12-23T12:57:58+05:30
+Running C:\Users\Akshay\AppData\Local\Temp\claude\s\773066574759\scratchpad\stage14\before\micro_clang.exe
+Run on (24 X 4392 MHz CPU s)
+CPU Caches:
+  L1 Data 48 KiB (x12)
+  L1 Instruction 32 KiB (x12)
+  L2 Unified 1024 KiB (x12)
+  L3 Unified 32768 KiB (x2)
+---------------------------------------------------------------------------------------------------------------
+Benchmark                                                     Time             CPU   Iterations UserCounters...
+---------------------------------------------------------------------------------------------------------------
+BM_Throughput_Counter<ThreadPool>/1/real_time_mean      2870332 ns      2127347 ns            3 items_per_second=3.48756M/s submit_share=0.572004 pin=same
+BM_Throughput_Counter<ThreadPool>/1/real_time_median    2912838 ns      1980634 ns            3 items_per_second=3.43308M/s submit_share=0.570989 pin=same
+BM_Throughput_Counter<ThreadPool>/1/real_time_stddev     112492 ns       254115 ns            3 items_per_second=139.366k/s submit_share=2.17733m pin=same
+BM_Throughput_Counter<ThreadPool>/1/real_time_cv           3.92 %         11.95 %             3 items_per_second=4.00% submit_share=0.38% pin=same
+BM_Throughput_Counter<ThreadPool>/2/real_time_mean      2873071 ns      2283105 ns            3 items_per_second=3.48205M/s submit_share=0.782408 pin=same
+BM_Throughput_Counter<ThreadPool>/2/real_time_median    2854389 ns      2354452 ns            3 items_per_second=3.50338M/s submit_share=0.786565 pin=same
+BM_Throughput_Counter<ThreadPool>/2/real_time_stddev      72213 ns       123577 ns            3 items_per_second=86.7469k/s submit_share=0.0173686 pin=same
+BM_Throughput_Counter<ThreadPool>/2/real_time_cv           2.51 %          5.41 %             3 items_per_second=2.49% submit_share=2.22% pin=same
+BM_Throughput_Counter<ThreadPool>/4/real_time_mean      2827183 ns      2041104 ns            3 items_per_second=3.53718M/s submit_share=0.849016 pin=same
+BM_Throughput_Counter<ThreadPool>/4/real_time_median    2824841 ns      1900338 ns            3 items_per_second=3.54002M/s submit_share=0.852721 pin=same
+BM_Throughput_Counter<ThreadPool>/4/real_time_stddev      17479 ns       439541 ns            3 items_per_second=21.8422k/s submit_share=0.0102793 pin=same
+BM_Throughput_Counter<ThreadPool>/4/real_time_cv           0.62 %         21.53 %             3 items_per_second=0.62% submit_share=1.21% pin=same
+BM_Throughput_Post<ThreadPool>/1/real_time_mean         1123421 ns       992063 ns            3 items_per_second=8.90139M/s submit_share=0.995612 pin=same
+BM_Throughput_Post<ThreadPool>/1/real_time_median       1123400 ns       992063 ns            3 items_per_second=8.90155M/s submit_share=0.995599 pin=same
+BM_Throughput_Post<ThreadPool>/1/real_time_stddev          1106 ns       165344 ns            3 items_per_second=8.76081k/s submit_share=86.9485u pin=same
+BM_Throughput_Post<ThreadPool>/1/real_time_cv              0.10 %         16.67 %             3 items_per_second=0.10% submit_share=0.01% pin=same
+BM_Throughput_Post<ThreadPool>/2/real_time_mean         1400330 ns       851035 ns            3 items_per_second=7.14805M/s submit_share=0.991497 pin=same
+BM_Throughput_Post<ThreadPool>/2/real_time_median       1420596 ns       919118 ns            3 items_per_second=7.0393M/s submit_share=0.991939 pin=same
+BM_Throughput_Post<ThreadPool>/2/real_time_stddev         52700 ns       117923 ns            3 items_per_second=274.132k/s submit_share=1.97633m pin=same
+BM_Throughput_Post<ThreadPool>/2/real_time_cv              3.76 %         13.86 %             3 items_per_second=3.84% submit_share=0.20% pin=same
+BM_Throughput_Post<ThreadPool>/4/real_time_mean         6588097 ns      2951389 ns            3 items_per_second=1.53136M/s submit_share=0.999172 pin=same
+BM_Throughput_Post<ThreadPool>/4/real_time_median       6189100 ns      2604167 ns            3 items_per_second=1.61574M/s submit_share=0.999185 pin=same
+BM_Throughput_Post<ThreadPool>/4/real_time_stddev        781607 ns       601407 ns            3 items_per_second=170.292k/s submit_share=150.912u pin=same
+BM_Throughput_Post<ThreadPool>/4/real_time_cv             11.86 %         20.38 %             3 items_per_second=11.12% submit_share=0.02% pin=same

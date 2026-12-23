@@ -1,6 +1,7 @@
 // Dependency-free test runner (swap for GoogleTest/Catch2 later via FetchContent).
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <future>
 #include <cstdlib>
 #include <iostream>
@@ -209,8 +210,26 @@ void zero_threads_rejected() {
     CHECK(threw);
 }
 
+// The pool relies on starting at a cache line (see its data members), so
+// the alignment must hold wherever it is created.
+void starts_at_a_cache_line() {
+    static_assert(alignof(ThreadPool) == 64);
+    const auto aligned = [](const ThreadPool& p) {
+        return reinterpret_cast<std::uintptr_t>(&p) % 64 == 0;
+    };
+    ThreadPool on_stack(1);
+    CHECK(aligned(on_stack));
+    std::vector<std::unique_ptr<ThreadPool>> on_heap;
+    for (int i = 0; i < 8; ++i) {
+        on_heap.push_back(std::make_unique<ThreadPool>(1));
+        CHECK(aligned(*on_heap.back()));
+    }
+    CHECK(on_heap.back()->submit([] { return 7; }).get() == 7);
+}
+
 int main() {
     returns_value();
+    starts_at_a_cache_line();
     void_task();
     exception_propagates();
     move_only_args_and_callable();

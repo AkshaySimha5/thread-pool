@@ -36,7 +36,14 @@ namespace thread_pool {
  *   flag.
  * 
  * Non-goals (for now): task dependencies, work stealing, priorities.
+ *
+ * The object is aligned to a 64-byte cache line (see the data members), so
+ * alignof(ThreadPool) is 64.
  */
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4324)  // padded due to alignment specifier: intended
+#endif
 class ThreadPool {
 public:
     explicit ThreadPool(std::size_t thread_count);
@@ -132,14 +139,22 @@ private:
 
     void worker_loop(std::stop_token st);
 
-    std::queue<detail::Task> tasks_;
+    // These two alignments fix where the members fall within a cache line:
+    // the flag at byte 0, the queue at byte 16, the rest right behind it.
+    // On MSVC, throughput at 1 to 4 workers depends on that position, and
+    // without them it changed with the address the pool happened to get.
+    // Byte 16 for the queue was the fastest position measured there; GCC
+    // and Clang showed no clear preference (README, Stages 13 and 14).
+    // Reordering or adding members before condition_ moves them: rerun
+    // benchmarks/layout_probe.
+    alignas(64) bool stopping_ = false;  // guarded by mutex_
+    alignas(16) std::queue<detail::Task> tasks_;
 
     std::mutex mutex_;
     // A plain condition_variable; each worker's stop_callback wakes it on
     // stop (see worker_loop). condition_variable_any's stop_token wait was
     // replaced because it cost a stop_callback registration per task.
     std::condition_variable condition_;
-    bool stopping_ = false;  // guarded by mutex_
 
     // MUST stay the last member. Members are destroyed in reverse order, so
     // the jthreads (whose destructors request stop and join) are torn down
@@ -147,5 +162,8 @@ private:
     // constructor that throws part-way clean up correctly, with no try/catch.
     std::vector<std::jthread> workers_;
 };
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 
 }  // namespace thread_pool
