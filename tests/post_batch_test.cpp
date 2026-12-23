@@ -29,6 +29,17 @@
         }                                                                  \
     } while (0)
 
+// Clang's ThreadSanitizer runtime defines operator new itself, and a second
+// definition does not link, so that build skips the failed-allocation test.
+#define TEST_REPLACES_NEW 1
+#if defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#undef TEST_REPLACES_NEW
+#define TEST_REPLACES_NEW 0
+#endif
+#endif
+
+#if TEST_REPLACES_NEW
 // Allocations left before the next one on this thread fails; < 0 = never.
 // Per thread, so that the workers are not affected.
 thread_local int allocations_left = -1;
@@ -49,6 +60,7 @@ TEST_NOINLINE void* operator new(std::size_t size) {
 }
 TEST_NOINLINE void operator delete(void* p) noexcept { std::free(p); }
 TEST_NOINLINE void operator delete(void* p, std::size_t) noexcept { std::free(p); }
+#endif  // TEST_REPLACES_NEW
 
 using thread_pool::ThreadPool;
 
@@ -209,6 +221,7 @@ void throwing_copy_queues_nothing() {
     CHECK(runs == 0);
 }
 
+#if TEST_REPLACES_NEW
 // Fail the 1st, 2nd, 3rd... allocation of a call until one call needs no
 // more. Whichever allocation fails, nothing may be queued, tasks queued
 // earlier must survive, and the pool must stay usable.
@@ -241,6 +254,11 @@ void failed_allocation_queues_nothing() {
     CHECK(failures > 2);
     std::cout << "allocation failures tried: " << failures << "\n";
 }
+#else
+void failed_allocation_queues_nothing() {
+    std::cout << "failed-allocation test skipped (Clang ThreadSanitizer)\n";
+}
+#endif  // TEST_REPLACES_NEW
 
 }  // namespace
 
