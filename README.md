@@ -5,9 +5,9 @@ features, concurrency model and memory model that real pools are built on,
 and then to benchmark it honestly against established libraries.
 
 > Status: work in progress. The core pool, tests and a benchmark suite
-> comparing many pool variants are done, as is a second pool with work
-> stealing; comparisons with other libraries are planned (see
-> [Roadmap](#roadmap)). All benchmarks were run on one Windows 11 desktop;
+> comparing many pool variants are done, as are a second pool with work
+> stealing and a [comparison with oneTBB, Taskflow,
+> BS::thread_pool and Asio](#results-stage-21-established-libraries). All benchmarks were run on one Windows 11 desktop;
 > Linux is built and tested in CI only.
 
 ## Features
@@ -133,6 +133,10 @@ waiting are nested on the worker's stack. Without `wait()`, in either pool,
 a task that blocks on another task's future can deadlock the pool once
 every worker blocks that way.
 
+For very small subtasks, oneTBB and Taskflow are much faster than `wait()`
+(Stage 21); with 16,384-element leaves in a parallel sort the difference is
+small.
+
 ## Project layout
 
 ```
@@ -165,6 +169,9 @@ benchmarks/
     layout_probe.cpp       throughput by the pool's position within a
                            cache line (Stage 13)
     sort_bench.cpp         parallel merge sort against std::sort (Stage 20)
+    library_bench.cpp      both pools against oneTBB, Taskflow,
+                           BS::thread_pool and Asio (Stage 21, off by
+                           default)
     batch_latency.cpp      how long single posts wait while another thread
                            posts large batches (Stage 17)
 docs/build.md              build, test, sanitizer and benchmark commands
@@ -224,9 +231,10 @@ A GitHub Actions workflow ([docs/ci.md](docs/ci.md)) builds and runs
 `ctest` (`task_test`, `thread_pool_test`, `post_batch_test`,
 `post_terminate_test`, `post_batch_terminate_test`, the same four pool
 tests for `WorkStealingPool`, `work_stealing_pool_test`,
-`baseline_pool_test`) on every push to `main`. Run #23 (commit `b55d886`,
-the first with `WorkStealingPool`, Stage 19) passed all 11 jobs. Earlier
-milestones: run #22 (commit `24ccc47`, Stage 18); run #21 (commit `3a9f420`, Stage 17); run #20 (commit `6ed1bc8`), the first
+`baseline_pool_test`) on every push to `main`. Run #24 (commit `372d5f8`,
+the first with `WorkStealingPool::wait`, Stage 20) passed all 11 jobs. Earlier
+milestones: run #23 (commit `b55d886`), the first with `WorkStealingPool`
+(Stage 19); run #22 (commit `24ccc47`, Stage 18); run #21 (commit `3a9f420`, Stage 17); run #20 (commit `6ed1bc8`), the first
 passing run with `post_batch` (Stage 16); run #18 (commit `b4375a9`, Stage 15); run #17 (commit
 `0a049f1`), the fixed `ThreadPool` layout of Stage 14;
 run #16 (commit `16a3ecf`), `layout_probe` and the
@@ -539,8 +547,20 @@ against Skip isolates spinning. How to run: see
     `sort_bench`: a parallel merge sort of random 32-bit integers with
     leaves of at most 16,384 elements, against `std::sort`, not pinned, 3
     invocations of 5 repetitions (`stage20_sort_*`).
+  - **Stage 21, established libraries**: `library_bench` with oneTBB
+    2023.3.0, Taskflow 4.1.0, BS::thread_pool 5.1.0 and Asio 1.40.0 (the
+    standalone version of Boost.Asio), all built by the
+    same compiler with the libraries' default options. Every library has
+    the given number of threads that run tasks; the benchmark's thread only
+    submits and waits, except in "oneTBB, main helps". 3 invocations per
+    toolchain of 5 repetitions, randomly interleaved, one process at a
+    time: pinned to one L3 group at 1, 2 and 4 workers
+    (`stage21_libraries_same_*`), not pinned at 4, 12 and 24
+    (`stage21_libraries_none_*`), and the sort, not pinned
+    (`stage21_libraries_sort_*`). The findings also use a first series,
+    without Asio (`stage21_first_*`); ranges are over both.
 - Raw output of every stage is in [docs/results/](docs/results/), one set
-  of files per stage (`stage1_*` to `stage20_*`); the tables below were
+  of files per stage (`stage1_*` to `stage21_*`); the tables below were
   copied from those files.
 - **Runs that overlapped with another benchmark run.** The timestamps in
   the raw output show two benchmark processes running at the same time on
@@ -1605,6 +1625,171 @@ brackets):
 | Clang | cross | 2 | – (0.93 to 1.01 ⚠) | 0.97–1.01 (5) | 1.07 (1) | 0.89–0.97 (5) |
 | Clang | cross | 4 | 0.98–1.02 (2) | 0.98–1.02 (5) | 1.01–1.02 (2) | 0.87–0.99 (5) |
 
+### Results: Stage 21, established libraries
+
+Millions of tasks per second, higher is better, unless stated otherwise:
+range over the invocations with cv < 5%, count of 3 in brackets. The first
+three benchmarks use empty tasks, so they show only the cost of scheduling.
+
+![Throughput of both pools and four libraries](docs/figures/libraries_throughput.svg)
+
+**Tasks from outside**: one thread submits 10,000 tasks. Pinned to one L3
+group:
+
+| Toolchain | Workers | `ThreadPool` | `WorkStealingPool` | BS::thread_pool | Asio | Taskflow | oneTBB | oneTBB, main helps |
+|---|---|---|---|---|---|---|---|---|
+| MSVC | 1 | 24.4–25.2 (2) | 24.2 (1) | – (6.7 to 7.7 ⚠) | 6.8–7.1 (2) | 6.7–7.0 (3) | 11.0–11.1 (3) | 12.5–12.9 (3) |
+| MSVC | 2 | 15.6–16.4 (3) | 15.9–16.7 (3) | 5.4–5.6 (3) | 2.6–2.7 (3) | 6.1 (3) | 9.5–10.0 (2) | 21.9–22.7 (2) |
+| MSVC | 4 | 8.1–8.5 (3) | 7.9–8.6 (3) | 3.2–3.4 (3) | 1.2 (1) | 5.6–5.7 (3) | 8.4–8.8 (3) | 24.2–24.5 (3) |
+| GCC | 1 | 9.1–9.4 (2) | 8.6–9.1 (3) | 3.2 (2) | 5.9 (1) | 6.9–7.4 (3) | 11.1–11.3 (3) | 13.6–13.9 (3) |
+| GCC | 2 | – (6.4 to 7.0 ⚠) | – (6.2 to 7.3 ⚠) | 3.4 (1) | 2.9 (1) | 6.3–6.6 (3) | 10.4–10.6 (3) | 25.9 (3) |
+| GCC | 4 | 1.7 (1) | 1.6 (1) | 0.6–0.7 (2) | 1.2 (2) | 5.8–6.2 (3) | 8.9–9.0 (3) | 27.8 (3) |
+| Clang | 1 | 8.9–9.1 (2) | 7.9–8.3 (2) | – (2.8 to 2.9 ⚠) | – (6.6 to 7.3 ⚠) | 7.4–7.5 (3) | 11.2–11.5 (3) | 12.9–13.1 (3) |
+| Clang | 2 | – (7.0 to 7.2 ⚠) | – (7.0 to 7.2 ⚠) | 3.5–3.6 (2) | – (2.9 ⚠) | 6.7 (3) | 9.3 (3) | 24.6–25.0 (3) |
+| Clang | 4 | 1.5 (1) | 1.6 (1) | 0.7 (2) | 1.2 (1) | 6.3–6.4 (2) | 8.7 (3) | 26.7–27.1 (3) |
+
+Not pinned:
+
+| Toolchain | Workers | `ThreadPool` | `WorkStealingPool` | BS::thread_pool | Asio | Taskflow | oneTBB | oneTBB, main helps |
+|---|---|---|---|---|---|---|---|---|
+| MSVC | 4 | 9.57 (1) | – (6.03 to 9.06 ⚠) | 3.48–3.52 (2) | 0.86 (1) | – (5.17 to 7.00 ⚠) | 8.81–9.09 (2) | 19.72–20.16 (2) |
+| MSVC | 12 | 0.75–0.76 (2) | 0.73–0.74 (2) | 0.58–0.59 (2) | 0.51 (2) | 2.76 (1) | 3.33–3.41 (2) | 12.82–13.62 (2) |
+| MSVC | 24 | 0.67 (2) | 0.64–0.66 (2) | 0.32–0.45 (3) | 0.52 (1) | – (2.23 to 2.32 ⚠) | 2.71–2.78 (3) | 11.58–12.42 (3) |
+| GCC | 4 | – (1.10 to 1.59 ⚠) | 1.37 (1) | 0.47–0.48 (2) | 0.91 (1) | – (5.68 to 7.23 ⚠) | 9.10–9.26 (2) | 23.46–23.56 (2) |
+| GCC | 12 | 0.13 (1) | 0.13 (1) | 0.13 (2) | 0.53 (1) | 2.19–2.29 (2) | 3.29–3.37 (3) | 16.02 (1) |
+| GCC | 24 | 0.13 (1) | 0.13 (2) | 0.13 (1) | 0.51–0.53 (2) | – (0.01 to 0.03 ⚠) | 2.65–2.69 (3) | 14.37 (1) |
+| Clang | 4 | 1.41–1.43 (3) | 1.45 (1) | 0.46–0.48 (2) | 0.88–0.89 (2) | 7.00–7.12 (2) | 9.14–9.18 (3) | 23.02–23.27 (3) |
+| Clang | 12 | 0.13 (2) | 0.13 (2) | 0.13 (2) | 0.53 (1) | 1.75–1.80 (2) | 3.31–3.34 (3) | 15.10–15.35 (2) |
+| Clang | 24 | 0.13 (2) | 0.13 (2) | 0.13 (3) | 0.53 (2) | – (0.01 to 0.03 ⚠) | 2.78 (3) | 13.81–13.99 (3) |
+
+"oneTBB, main helps" is a `task_group` used from outside, where the
+submitting thread also runs tasks; "oneTBB" is `task_arena::enqueue`.
+Asio and BS::thread_pool have no way to wait for subtasks inside a task, so
+they appear only in the benchmarks without waiting.
+
+**Tree, nobody waits**: every task creates two more. "Asio, `defer`" adds
+them with `asio::defer` instead of `asio::post`. Pinned:
+
+| Toolchain | Workers | `ThreadPool` | `WorkStealingPool` | BS::thread_pool | Asio | Asio, `defer` | Taskflow | oneTBB |
+|---|---|---|---|---|---|---|---|---|
+| MSVC | 1 | 32.7 (3) | 27.9 (1) | 10.7 (3) | 26.3–27.2 (2) | 27.2 (1) | – (16.0 to 17.3 ⚠) | 29.7 (1) |
+| MSVC | 2 | 20.9–21.6 (3) | 52.6–53.6 (3) | 8.3–8.8 (3) | 10.4–10.7 (3) | 14.5–14.6 (2) | 24.3–24.7 (2) | 57.5–58.4 (3) |
+| MSVC | 4 | 13.5–13.6 (3) | 95.3–96.6 (3) | 6.0–6.2 (2) | 7.3 (2) | 10.3 (2) | 33.6–34.2 (2) | 108.9–111.6 (3) |
+| GCC | 1 | 22.3–22.5 (3) | 23.5 (2) | 8.5–8.6 (3) | 29.9–30.5 (2) | 29.1–30.6 (3) | – (14.0 to 16.5 ⚠) | 31.3–32.0 (3) |
+| GCC | 2 | – (5.7 to 6.0 ⚠) | 44.3 (2) | 2.7 (1) | 11.9 (2) | 15.2–15.4 (3) | 19.1 (1) | 62.1–62.7 (3) |
+| GCC | 4 | 11.9–12.1 (3) | 77.2–77.7 (3) | 4.7–4.9 (3) | 7.6–7.7 (3) | 10.7–11.0 (3) | 31.3–33.3 (2) | 118.2–118.9 (2) |
+| Clang | 1 | 22.4–22.5 (2) | 23.5–23.6 (3) | 8.5 (2) | 28.9 (1) | 29.4–29.6 (2) | 9.9–10.0 (2) | 31.4–31.6 (2) |
+| Clang | 2 | 6.0–6.2 (2) | 44.4–44.6 (2) | 2.5–2.6 (3) | 11.7 (1) | 14.5–15.5 (3) | 16.1–16.5 (2) | 60.9–62.0 (3) |
+| Clang | 4 | 11.3–11.5 (2) | 77.7 (1) | 4.7–4.9 (3) | 7.6–7.8 (3) | 11.0–11.2 (3) | 28.1–29.1 (3) | 118.1–118.2 (2) |
+
+Not pinned:
+
+| Toolchain | Workers | `ThreadPool` | `WorkStealingPool` | BS::thread_pool | Asio | Asio, `defer` | Taskflow | oneTBB |
+|---|---|---|---|---|---|---|---|---|
+| MSVC | 4 | 15.53 (1) | 68.69–77.49 (3) | 6.13–6.27 (2) | 7.34–7.65 (2) | 10.54–11.22 (2) | 35.14 (1) | 73.38–75.49 (2) |
+| MSVC | 12 | – (1.51 to 2.45 ⚠) | 98.71–98.74 (2) | 0.72–0.78 (2) | 1.27 (2) | 1.89–1.93 (2) | 35.46 (1) | 137.11–137.76 (2) |
+| MSVC | 24 | 0.90 (3) | 80.00–81.85 (3) | 0.57–0.62 (3) | 0.88–0.89 (3) | 1.45–1.47 (3) | 38.36–40.16 (3) | 153.93–154.54 (2) |
+| GCC | 4 | 9.65 (1) | 61.11–61.54 (2) | 3.91–3.95 (2) | 8.11–8.16 (2) | 11.32–11.39 (2) | 30.70–32.89 (2) | 84.26–84.34 (2) |
+| GCC | 12 | 2.55–2.65 (2) | 60.26–61.62 (3) | – (1.19 to 1.46 ⚠) | 1.35–1.37 (3) | 1.90–1.94 (2) | 29.31 (1) | 146.00–147.94 (3) |
+| GCC | 24 | 1.98–2.01 (3) | 33.75 (1) | 1.27–1.29 (2) | 0.90–0.91 (3) | 1.44–1.46 (3) | 34.38–34.77 (3) | 141.97–144.54 (3) |
+| Clang | 4 | 8.79–8.90 (2) | 62.27 (1) | 3.88–3.93 (3) | 7.98–8.03 (2) | 11.66 (1) | 27.60–28.78 (3) | 82.85–82.86 (2) |
+| Clang | 12 | 2.54–2.56 (2) | 60.87–61.48 (2) | 1.34–1.36 (3) | 1.30–1.31 (3) | 1.89–1.94 (3) | 26.47–27.42 (2) | 145.52–147.36 (2) |
+| Clang | 24 | 1.98 (1) | 34.83–35.46 (3) | 1.23–1.26 (3) | 0.88–0.90 (3) | 1.46–1.47 (3) | 31.40–31.94 (2) | 141.31–148.38 (3) |
+
+**Tree, tasks wait**: every task creates one task, does the other half
+itself and waits for the first, with `wait()`, `tf::TaskGroup::corun` and
+`tbb::task_group::wait`. Pinned:
+
+| Toolchain | Workers | `WorkStealingPool` | Taskflow | oneTBB |
+|---|---|---|---|---|
+| MSVC | 1 | 4.2 (2) | 16.8 (1) | 9.1 (2) |
+| MSVC | 2 | 8.2–8.4 (3) | 32.6 (1) | 18.0–18.2 (3) |
+| MSVC | 4 | 16.1 (1) | 58.8–61.4 (3) | 35.6–35.8 (2) |
+| GCC | 1 | 2.3–2.5 (2) | 12.2–12.3 (2) | 9.8–10.0 (3) |
+| GCC | 2 | 3.1–3.2 (3) | 23.2–24.2 (2) | 19.8 (1) |
+| GCC | 4 | 2.7 (3) | – (37.5 to 44.9 ⚠) | 37.5–39.1 (2) |
+| Clang | 1 | 2.4 (3) | 8.1–8.4 (3) | 9.0–9.1 (3) |
+| Clang | 2 | 3.1–3.2 (3) | 16.1 (1) | 18.0–18.1 (3) |
+| Clang | 4 | 2.6–2.7 (3) | 27.3 (1) | 35.3–35.6 (2) |
+
+Not pinned:
+
+| Toolchain | Workers | `WorkStealingPool` | Taskflow | oneTBB |
+|---|---|---|---|---|
+| MSVC | 4 | 11.84–12.74 (3) | – (43.51 to 51.33 ⚠) | 28.07 (1) |
+| MSVC | 12 | 14.22–14.66 (2) | – (62.38 to 67.10 ⚠) | 74.09 (1) |
+| MSVC | 24 | 8.98–9.11 (3) | – (62.29 to 93.13 ⚠) | 123.56–124.58 (3) |
+| GCC | 4 | 2.90–2.94 (2) | 30.65 (1) | 31.38–31.45 (2) |
+| GCC | 12 | 0.95–1.00 (3) | – (31.50 to 39.42 ⚠) | 78.23–78.65 (2) |
+| GCC | 24 | 0.64–0.65 (2) | – (50.93 to 62.58 ⚠) | 118.00–119.28 (3) |
+| Clang | 4 | 2.89–2.92 (2) | 25.09 (1) | 28.38–28.43 (3) |
+| Clang | 12 | 0.98–1.00 (3) | – (31.44 to 31.79 ⚠) | 74.58–74.63 (3) |
+| Clang | 24 | 0.62–0.63 (2) | – (46.43 to 54.45 ⚠) | 116.52–118.28 (3) |
+
+**One future per task**, submitted from outside (oneTBB has no futures).
+Pinned:
+
+| Toolchain | Workers | `ThreadPool` | `WorkStealingPool` | BS::thread_pool | Asio | Taskflow |
+|---|---|---|---|---|---|---|
+| MSVC | 1 | 6.52 (1) | 5.99–6.01 (2) | 3.80 (1) | – (2.51 to 2.80 ⚠) | – (3.90 to 4.00 ⚠) |
+| MSVC | 2 | 4.38 (1) | 4.10–4.30 (2) | 2.69–2.72 (2) | 1.67–1.75 (2) | 4.20 (1) |
+| MSVC | 4 | 2.72–2.81 (3) | 2.47 (1) | 1.69–1.76 (3) | 0.91–0.97 (3) | – (3.73 to 3.94 ⚠) |
+| GCC | 1 | 3.38 (1) | 3.12–3.21 (3) | 2.65–2.71 (3) | 3.16–3.23 (3) | 3.43–3.48 (3) |
+| GCC | 2 | 3.57–3.58 (2) | 3.33–3.38 (2) | 2.23 (1) | 3.97–4.09 (2) | – (3.88 to 3.95 ⚠) |
+| GCC | 4 | – (2.75 to 3.60 ⚠) | – (1.50 to 1.62 ⚠) | 0.57 (1) | – (1.31 to 1.68 ⚠) | 3.99–4.05 (2) |
+| Clang | 1 | 3.29–3.37 (3) | 3.23–3.30 (3) | 2.66–2.72 (3) | 3.22 (1) | 2.89–3.05 (2) |
+| Clang | 2 | 3.74–3.87 (2) | 3.34–3.39 (2) | 2.18–2.19 (2) | 3.98–4.00 (2) | 3.62–3.78 (2) |
+| Clang | 4 | 3.61 (1) | – (1.45 to 1.79 ⚠) | – (0.48 to 0.54 ⚠) | 1.41 (1) | 3.40–3.51 (2) |
+
+Not pinned:
+
+| Toolchain | Workers | `ThreadPool` | `WorkStealingPool` | BS::thread_pool | Asio | Taskflow |
+|---|---|---|---|---|---|---|
+| MSVC | 4 | 2.80 (1) | – (1.48 to 2.46 ⚠) | 1.65–1.68 (2) | 0.69 (1) | – (2.16 to 3.70 ⚠) |
+| MSVC | 12 | 0.62–0.64 (2) | 0.44–0.59 (2) | 0.39–0.53 (3) | 0.35–0.49 (3) | – (1.71 to 1.83 ⚠) |
+| MSVC | 24 | 0.58 (2) | 0.55–0.56 (2) | 0.46–0.47 (2) | 0.33 (1) | – (0.79 to 0.82 ⚠) |
+| GCC | 4 | – (0.71 to 1.23 ⚠) | – (0.67 to 1.46 ⚠) | – (0.38 to 0.56 ⚠) | – (1.44 to 2.33 ⚠) | 3.10 (1) |
+| GCC | 12 | 0.13 (2) | 0.13 (2) | 0.13 (2) | – (0.42 to 0.49 ⚠) | 1.46–1.50 (3) |
+| GCC | 24 | 0.13 (1) | 0.13 (1) | 0.12–0.13 (2) | 0.43 (2) | – (0.04 to 0.18 ⚠) |
+| Clang | 4 | 1.05–1.15 (2) | 0.82 (1) | 0.44 (1) | – (1.65 to 2.35 ⚠) | 3.04–3.08 (2) |
+| Clang | 12 | 0.13 (3) | 0.13 (2) | 0.13 (2) | 0.46 (1) | 1.49–1.50 (3) |
+| Clang | 24 | 0.13 (3) | 0.13 (2) | 0.13 (1) | 0.43–0.44 (2) | – (0.10 to 0.42 ⚠) |
+
+**Parallel sort** (the merge sort of Stage 20, same code for all three), in
+milliseconds, lower is better. 1,048,576 elements:
+
+| Toolchain | Workers | `WorkStealingPool` | Taskflow | oneTBB |
+|---|---|---|---|---|
+| MSVC | 1 | 50.50–53.10 (3) | 50.40–50.70 (2) | 50.50–53.20 (3) |
+| MSVC | 4 | 19.10–19.50 (2) | – (18.30 ⚠) | 19.00 (1) |
+| MSVC | 12 | 11.00–11.10 (3) | 11.00–11.10 (3) | 10.50–11.00 (2) |
+| MSVC | 24 | 8.67–8.76 (3) | 8.50–8.67 (3) | 8.57–8.58 (3) |
+| GCC | 1 | 48.20–49.10 (3) | 48.20–49.30 (3) | 47.30–49.30 (3) |
+| GCC | 4 | 18.00–18.10 (2) | 18.00–18.30 (3) | 18.00–18.10 (2) |
+| GCC | 12 | 11.20 (1) | 10.80 (2) | 10.60–10.90 (2) |
+| GCC | 24 | 9.20–9.28 (3) | 8.33–8.69 (3) | 8.29–8.55 (3) |
+| Clang | 1 | 41.90–42.70 (3) | 42.00–42.40 (3) | 41.90–42.50 (3) |
+| Clang | 4 | 14.30 (2) | 14.30 (1) | 13.70–14.20 (2) |
+| Clang | 12 | 7.78–7.90 (3) | 7.29–7.53 (3) | 7.24–7.49 (3) |
+| Clang | 24 | 6.34–6.48 (3) | 5.75–5.78 (3) | 5.50–5.59 (3) |
+
+16,777,216 elements:
+
+| Toolchain | Workers | `WorkStealingPool` | Taskflow | oneTBB |
+|---|---|---|---|---|
+| MSVC | 1 | 995.0–1039.0 (3) | 980.0–1046.0 (3) | 977.0–1017.0 (3) |
+| MSVC | 4 | 348.0–351.0 (3) | 340.0–351.0 (3) | 341.0–351.0 (2) |
+| MSVC | 12 | 196.0 (1) | 186.0–188.0 (2) | 176.0–184.0 (2) |
+| MSVC | 24 | – (152.0 to 160.0 ⚠) | 148.0 (1) | 141.0–142.0 (3) |
+| GCC | 1 | 939.0–957.0 (3) | 940.0–945.0 (3) | 934.0–970.0 (3) |
+| GCC | 4 | 332.0–339.0 (2) | 327.0–338.0 (3) | 327.0–329.0 (2) |
+| GCC | 12 | 179.0–194.0 (2) | 182.0–188.0 (2) | 176.0–182.0 (2) |
+| GCC | 24 | 156.0 (1) | 146.0–151.0 (2) | 140.0–142.0 (3) |
+| Clang | 1 | 763.0–781.0 (3) | 762.0–775.0 (3) | 759.0–780.0 (3) |
+| Clang | 4 | 239.0–252.0 (2) | 237.0–245.0 (2) | 240.0–246.0 (2) |
+| Clang | 12 | 128.0 (1) | 119.0–124.0 (3) | 116.0–117.0 (3) |
+| Clang | 24 | 95.9 (1) | 88.4–90.6 (3) | 87.3–87.8 (3) |
+
 ### Results: reproducibility of the key comparisons
 
 Futures, tasks per second, every stage side by side. Stage 1 rows had
@@ -1959,6 +2144,48 @@ cv under 5%.
   slower (0.94x to 1.01x). One row is on the limit: `post` from outside on
   MSVC at 1 worker within one group, median 0.95x over 12 more
   invocations, against 1.02x for the control.
+- **Stage 21: with real work, `WorkStealingPool` keeps up at low worker
+  counts and is slightly behind at high ones.** The parallel sort takes the
+  same time as with oneTBB and Taskflow, within the spread, at 1 and 4
+  workers. At 24 workers and 1M elements it takes about 1% to 2% longer
+  than oneTBB on MSVC, 8% to 12% on GCC and 14% to 18% on Clang
+  (*reproduced*).
+- **Stage 21: `wait()` is expensive for tiny tasks** (*reproduced*). In the
+  tree of empty tasks that wait, oneTBB is 2.1x to 2.2x faster than
+  `WorkStealingPool` on MSVC at 1 to 4 workers, and on GCC and Clang 3.7x
+  to 4.4x at 1 worker and 13x to 15x at 4. From 4 workers up (2 on GCC and
+  Clang) `WorkStealingPool` gets slower with more workers: at 24, oneTBB is
+  13x to 14x faster on MSVC and 185x to 198x on GCC and Clang. At 1 to 4
+  workers Taskflow is 1.6x to 1.8x faster than oneTBB on MSVC and 1.2x on
+  GCC, and slower on Clang. Why `wait()` is slow has not been measured yet.
+- **Stage 21: in the tree without waiting, oneTBB is the fastest from 2
+  workers up and `WorkStealingPool` second up to 12 workers**
+  (*reproduced*). Pinned at 4 workers, `WorkStealingPool` reaches 0.86x to
+  0.88x of oneTBB on MSVC and 0.65x to 0.66x on GCC and Clang, and is 2.3x
+  to 2.9x faster than Taskflow. At 24 workers it falls to 0.52x to 0.55x of
+  oneTBB on MSVC and 0.23x to 0.25x on GCC and Clang, about level with
+  Taskflow there.
+- **Stage 21: for tasks from outside, the winner depends on the toolchain.**
+  On MSVC at 1 and 2 workers `ThreadPool` and `WorkStealingPool` are the
+  fastest of the pools whose submitting thread only submits: `ThreadPool`
+  reaches 2.1x to 2.4x of oneTBB at 1 worker and 1.6x to 1.7x at 2. At 4
+  they are level. On GCC and Clang oneTBB leads everywhere, by 1.2x to 1.4x
+  at 1 worker and 5x to 6x at 4. At 24 workers it leads by 4x to 5x on MSVC
+  and 21x to 30x on GCC and Clang. If the submitting thread may help, oneTBB
+  is the fastest from 2 workers up on every toolchain (*reproduced*).
+- **Stage 21: `ThreadPool` is 2.5x to 3.3x faster than BS::thread_pool** for
+  tasks from outside on MSVC at 1 to 4 workers, and 2.0x to 2.9x where
+  stable on GCC and Clang. At 12 and 24 workers on GCC and Clang the two are
+  equally slow.
+- **Stage 21: Asio's `thread_pool` is slower than `ThreadPool` at few
+  workers and faster at many on GCC and Clang.** For tasks from outside on
+  MSVC, `ThreadPool` is 5.8x to 6.2x faster at 2 workers. At 12 and 24
+  workers Asio is about 4x faster than `ThreadPool` on GCC and Clang, and
+  0.7x to 0.8x as fast on MSVC. With MinGW, Asio uses Windows' own
+  synchronization and `ThreadPool` winpthreads (through libstdc++); whether
+  that is the reason has not been tested. In the tree, `WorkStealingPool` is
+  7x to 9x faster than Asio's better variant (`defer`) at 4 workers and 23x
+  to 56x at 24; at 1 worker on GCC and Clang Asio is about 1.3x faster.
 - **Stage 13: on MSVC the throughput level at 2 and 4 workers is set by
   where the pool sits relative to a cache line** (*reproduced*: 7
   processes, two probe builds, the same fast offsets in each). With the
@@ -2175,6 +2402,11 @@ cv under 5%.
   submit-and-wait round trips that hang on a lost wakeup or a skipped
   needed notify.
 
+- The library comparison (Stage 21) covers one way of using each library, on
+  Windows. The calls are the ones their documentation gives for the job, but
+  a library's authors might tune it further. With MinGW, oneTBB and Asio need
+  small build adjustments ([docs/build.md](docs/build.md)). The rows without
+  pinning are often unstable at 4 workers.
 - Two of the four places where `WorkStealingPool` checks for waiting
   workers could be removed without a test noticing (under the shared lock,
   and before a waiting worker steals). They are kept as a precaution. The
@@ -2186,6 +2418,11 @@ cv under 5%.
 
 ### Next experiments
 
+- Why `WorkStealingPool::wait()` is slow for tiny tasks and gets slower with
+  more workers (Stage 21), and a cheaper version of it.
+- Whether winpthreads is what slows `ThreadPool` at 12 and more workers on
+  GCC and Clang: Asio, which does not use it, is about 4x faster there
+  (Stage 21).
 - Which of `StealPool`'s three differences brings the gain, and whether a
   lock-free Chase-Lev queue adds to it.
 - Whether `ThreadPool` should use a 16-byte `Task` (faster across
@@ -2267,5 +2504,7 @@ cv under 5%.
 - [x] `post` latency beside large batches: `post_batch` does not split
       them (Stage 17)
 - [ ] Latency percentiles (p50 / p99 / p999) for `submit` round trips
-- [ ] Comparison against oneTBB, Taskflow, BS::thread_pool and Boost.Asio
+- [x] Comparison with oneTBB, Taskflow, BS::thread_pool and Asio
+      (Stage 21)
+- [ ] Faster `WorkStealingPool::wait()` for tiny tasks
 - [ ] C++20 coroutine integration

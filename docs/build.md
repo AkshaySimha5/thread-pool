@@ -233,6 +233,31 @@ as `micro_bench` and runs for about half a minute:
 .\build\benchmarks\Release\sort_bench.exe --benchmark_repetitions=5 --benchmark_min_time=0.1s --benchmark_report_aggregates_only=true
 ```
 
+`benchmarks/library_bench` (Stage 21) compares both pools with oneTBB
+2023.3.0, Taskflow 4.1.0, BS::thread_pool 5.1.0 and Asio 1.40.0. It is
+built only on request. Configuring then downloads the four libraries from
+GitHub with Git; they take about 300 MB in each build directory:
+
+```powershell
+cmake -S . -B build -DTHREAD_POOL_BUILD_BENCHMARKS=ON -DTHREAD_POOL_BUILD_LIBRARY_BENCHMARK=ON
+```
+
+```powershell
+cmake --build build --config Release --target library_bench -j
+```
+
+```powershell
+.\build\benchmarks\Release\library_bench.exe --benchmark_repetitions=5 --benchmark_min_time=0.05s --benchmark_report_aggregates_only=true
+```
+
+It takes the same options as `micro_bench` and honours `BENCH_PIN` (up to
+5 workers with `same`, 6 with `cross`). To check that oneTBB uses its own
+allocator, set the environment variable `TBB_VERSION` to 1: the output
+must contain lines starting with `TBBmalloc:`. To share one download
+between build directories, pass
+`-DFETCHCONTENT_SOURCE_DIR_ONETBB=<folder>`, and the same with `TASKFLOW`,
+`BS_THREAD_POOL` and `ASIO`.
+
 `benchmarks/batch_latency` (Stage 17) times single `post` calls while
 another thread submits a burst of 100,000 tasks, with `post` or with
 `post_batch` in calls of 100 to 100,000. It takes no arguments, runs for
@@ -406,7 +431,14 @@ pinned runs; the Stage 18 chart came from:
 ```powershell
 .\.venv\Scripts\python tools\plot_bench.py --sort --prefix sort --out docs\figures "docs\results\stage20_sort_*.txt"
 ```
- `--prefix` puts a name in front of each file,
+
+`--libraries` plots `library_bench`; the Stage 21 chart came from:
+
+```powershell
+.\.venv\Scripts\python tools\plot_bench.py --libraries --prefix libraries --out docs\figures "docs\results\stage21_libraries_same_*.txt"
+```
+
+`--prefix` puts a name in front of each file,
 for example to keep a later stage's charts beside these. The Stage 1 and
 Stage 2 logs predate the counters and hold several runs per file, so they
 are not charted. Add `--format png` for PNGs instead of SVGs.
@@ -435,6 +467,17 @@ are not charted. Add `--format png` for PNGs instead of SVGs.
   which is why Clang built it without the flag. CMake now applies the flag
   to the `thread_pool` target for Clang with a GNU-style frontend on
   Windows.
+
+- **oneTBB with MinGW-w64** (`library_bench` only): `benchmarks/CMakeLists.txt`
+  adapts its build without changing its sources. It uses GNU mode, because
+  oneTBB undefines `__STRICT_ANSI__` for Clang; it defines
+  `LOAD_LIBRARY_SAFE_CURRENT_DIRS` if `windows.h` lacks it; and it names the
+  allocator `tbbmalloc.dll`, the name oneTBB looks for. With MinGW's default
+  name, `libtbbmalloc.dll`, oneTBB silently uses `malloc`.
+- **Asio with Clang on MinGW-w64** (`library_bench` only): Asio looks for
+  the macro `_MT`, which GCC always defines and Clang does not. It then
+  assumes there are no threads, and creating a `thread_pool` throws
+  `std::system_error`. The build defines `ASIO_HAS_THREADS=1`.
 
 ### Toolchain facts recorded for the published results
 

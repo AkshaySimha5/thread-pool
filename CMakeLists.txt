@@ -8,6 +8,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(THREAD_POOL_BUILD_TESTS "Build tests" ON)
 option(THREAD_POOL_BUILD_BENCHMARKS "Build benchmarks (downloads Google Benchmark)" OFF)
+option(THREAD_POOL_BUILD_LIBRARY_BENCHMARK
+  "With the benchmarks: also compare with oneTBB, Taskflow, BS::thread_pool and Asio (downloads them)" OFF)
 set(THREAD_POOL_SANITIZE "" CACHE STRING "Sanitizer: thread, address, or undefined (empty = none)")
 
 find_package(Threads REQUIRED)
