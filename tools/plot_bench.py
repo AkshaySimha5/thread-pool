@@ -11,12 +11,15 @@ Usage (from the repo root, with the venv active):
     python tools/plot_bench.py --bench BM_Throughput_Post --prefix post ...
     python tools/plot_bench.py --ratio BM_Throughput_Post BM_Throughput_Counter --prefix post ...
     python tools/plot_bench.py --batch --prefix post_batch "docs/results/stage16_batch_*.txt"
+    python tools/plot_bench.py --steal --prefix fork_join "docs/results/stage18_steal_*.txt"
 
 --bench picks the benchmark (default BM_Throughput_Futures) and writes one
 chart per metric. --ratio NUM DEN writes a single chart of NUM's throughput
 divided by DEN's, per pool and invocation (hollow if either row has cv >= 5%).
 --batch writes a single chart of post_batch's throughput divided by post's, by
 tasks per call, from the pinned runs (text logs with _same_ or _cross_ in the name).
+--steal writes a single chart of BM_ForkJoin's throughput by worker count,
+ThreadPool against StealPool, from the pinned runs.
 
 Patterns are expanded by the script itself, because PowerShell does not expand
 globs for native programs. Toolchain and invocation are taken from the file name
@@ -51,6 +54,7 @@ TOOLCHAINS = ["gcc", "clang", "msvc"]
 TOOLCHAIN_LABEL = {"gcc": "GCC 14.2", "clang": "Clang 19.1", "msvc": "MSVC 19.51"}
 INVOCATION_STYLE = ["-", "--", ":", "-."]
 CV_LIMIT = 0.05
+STEAL_COLOR = "#008a17"  # slot 6 of the same palette
 
 # metric name -> (counter key, y-axis label, scale: "log", "share" or "ratio")
 METRICS = {
@@ -121,6 +125,8 @@ def runs_from_text(path: Path) -> list[list[Row]]:
         for token in parts[1:]:
             if "=" in token:
                 key, value = token.split("=", 1)
+                if key == "pin":  # a label (same, cross), not a number
+                    continue
                 counters[key] = parse_value(value)
         runs[-1].append((m.group(1), m.group(2), int(m.group(3)), m.group(4), counters))
     return runs
@@ -348,6 +354,52 @@ def plot_batch(paths: list[Path], out: Path) -> bool:
     return True
 
 
+def plot_steal(paths: list[Path], out: Path) -> bool:
+    """BM_ForkJoin throughput by workers; one line per pool and invocation."""
+    pools = {"ThreadPool": COLOR["ThreadPool"], "StealPool": STEAL_COLOR}
+    results = {p: load([f for f in paths if f"_{p}_" in f.name], "BM_ForkJoin")
+               for p in PLACEMENT_LABEL}
+    results = {p: r for p, r in results.items() if r}
+    if not results:
+        return False
+    toolchains = [tc for tc in TOOLCHAINS if any(tc in r for r in results.values())]
+    workers = [1, 2, 4]
+    fig, axes = plt.subplots(len(results), len(toolchains), sharex=True, sharey=True,
+                             figsize=(4.2 * len(toolchains), 3.2 * len(results) + 0.5),
+                             squeeze=False)
+    for row, (placement, result) in zip(axes, results.items()):
+        for ax, tc in zip(row, toolchains):
+            for run in result[tc].values():
+                for pool, color in pools.items():
+                    points = [run[pool][w] for w in workers]
+                    ys = [p.mean["items_per_second"] for p in points]
+                    ax.plot(workers, ys, "-", color=color, linewidth=1.2, zorder=2)
+                    for w, y, p in zip(workers, ys, points):
+                        noisy = p.cv["items_per_second"] >= CV_LIMIT
+                        ax.plot([w], [y], "o", markersize=5, zorder=3, markeredgewidth=1.2,
+                                markeredgecolor=color if noisy else "white",
+                                markerfacecolor="white" if noisy else color)
+            ax.set_title(f"{TOOLCHAIN_LABEL[tc]}, {PLACEMENT_LABEL[placement]}",
+                         color=TEXT, fontsize=11, loc="left")
+            style_axes(ax, "log", workers)
+        row[0].set_ylabel("Tasks per second", color=TEXT_2, fontsize=9)
+    for ax in axes[-1]:
+        ax.set_xlabel("Workers", color=TEXT_2, fontsize=9)
+    handles = [plt.Line2D([], [], color=c, linewidth=2, label=p) for p, c in pools.items()]
+    handles.append(plt.Line2D([], [], linestyle="", marker="o", markersize=6,
+                              markerfacecolor="white", markeredgecolor=TEXT_2,
+                              markeredgewidth=1.5, label="cv ≥ 5%"))
+    fig.legend(handles=handles, loc="upper center", ncol=len(handles), frameon=False,
+               fontsize=9, labelcolor=TEXT, bbox_to_anchor=(0.5, 1.0))
+    fig.tight_layout(rect=(0, 0, 1, 0.95))
+    fig.patch.set_facecolor("white")
+    fmt = out.suffix.lstrip(".")
+    fig.savefig(out, format=fmt, dpi=110,
+                metadata={"Date": None} if fmt == "svg" else None)
+    plt.close(fig)
+    return True
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -360,6 +412,8 @@ def main() -> None:
                     help="plot NUM throughput / DEN throughput instead")
     ap.add_argument("--batch", action="store_true",
                     help="plot post_batch / post throughput by tasks per call instead")
+    ap.add_argument("--steal", action="store_true",
+                    help="plot BM_ForkJoin, ThreadPool against StealPool, instead")
     args = ap.parse_args()
 
     paths = sorted({Path(p) for pattern in args.inputs for p in glob.glob(pattern)})
@@ -375,6 +429,12 @@ def main() -> None:
     if args.batch:
         out = target("ratio")
         if not plot_batch(paths, out):
+            raise SystemExit("no _same_ or _cross_ files matched")
+        print(f"wrote {out}")
+        return
+    if args.steal:
+        out = target("throughput")
+        if not plot_steal(paths, out):
             raise SystemExit("no _same_ or _cross_ files matched")
         print(f"wrote {out}")
         return

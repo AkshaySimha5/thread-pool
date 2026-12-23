@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "baseline_pool.hpp"
+#include "steal_pool.hpp"
 
 #define CHECK(cond)                                                        \
     do {                                                                   \
@@ -117,6 +118,71 @@ void check_ring_queue() {
     std::cout << "RingQueue: ok\n";
 }
 
+// Tasks that post tasks (Stage 18), which is where StealPool differs: they
+// go to the worker's own queue. Posts a binary tree of tasks from one root.
+template <typename Pool>
+void spawn(Pool& p, std::atomic<int>& ran, int depth) {
+    if (depth > 0) {
+        for (int i = 0; i < 2; ++i) p.post([&p, &ran, depth] { spawn(p, ran, depth - 1); });
+    }
+    if (ran.fetch_sub(1) == 1) ran.notify_all();
+}
+
+template <typename Pool>
+void check_spawning(const char* name) {
+    constexpr int kDepth = 10, kTasks = (1 << (kDepth + 1)) - 1;
+    // Small trees with sleeping workers in between, large ones, and pools of
+    // one worker (nobody to steal from).
+    for (const std::size_t workers : {std::size_t{1}, std::size_t{2}, std::size_t{4}, std::size_t{8}}) {
+        std::atomic<int> left{0};
+        Pool p(workers);
+        for (int round = 0; round < 300; ++round) {
+            const int depth = round % (kDepth + 1);
+            left = (1 << (depth + 1)) - 1;
+            p.post([&] { spawn(p, left, depth); });
+            for (int v; (v = left.load()) != 0;) left.wait(v);
+        }
+    }
+    // Destruction drains, including tasks that are posted meanwhile.
+    std::atomic<int> left{0};
+    for (int round = 0; round < 50; ++round) {
+        left = kTasks;
+        {
+            Pool p(4);
+            p.post([&] { spawn(p, left, kDepth); });
+        }
+        CHECK(left == 0);
+    }
+    std::cout << name << ": spawning ok\n";
+}
+
+// A worker posts one task and then blocks until that task has run, so
+// another worker must be woken to steal it: a missed wake-up hangs here.
+template <typename Pool>
+void check_stolen_while_blocked() {
+    constexpr int kRounds = 20000;
+    // Declared before the pool: a task may still be inside notify_one() when
+    // the thread it wakes has gone on.
+    std::vector<std::atomic<int>> inner(kRounds);
+    std::atomic<int> finished{0};
+    Pool p(2);
+    for (int i = 0; i < kRounds; ++i) {
+        std::atomic<int>& ran = inner[static_cast<std::size_t>(i)];
+        p.post([&p, &ran, &finished] {
+            p.post([&ran] {
+                ran = 1;
+                ran.notify_one();
+            });
+            ran.wait(0);
+            ++finished;
+            finished.notify_one();
+        });
+        finished.wait(i);
+    }
+    CHECK(finished == kRounds);
+    std::cout << "stolen while blocked: ok\n";
+}
+
 int main() {
     check_ring_queue();
     check_pool<bench::CvPool>("CvPool");
@@ -136,5 +202,9 @@ int main() {
     check_pool<bench::HeapRingPool>("HeapRingPool");
     check_pool<bench::Small16Pool>("Small16Pool");
     check_pool<bench::Ring16Pool>("Ring16Pool");
+    check_pool<bench::StealPool>("StealPool");
+    check_spawning<bench::StopCbPool>("StopCbPool");
+    check_spawning<bench::StealPool>("StealPool");
+    check_stolen_while_blocked<bench::StealPool>();
     std::cout << "all baseline tests passed\n";
 }

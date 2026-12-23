@@ -103,7 +103,9 @@ void ThreadPool::worker_loop(std::stop_token st) {
             tasks_.pop_front();
         }
 
-        task();  // run outside the lock; packaged_task captures any exception
+        // Run outside the lock. submit()'s packaged_task captures an exception;
+        // post()'s wrapper is noexcept, so there it terminates.
+        task();
     }
 }
 

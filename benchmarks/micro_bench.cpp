@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <future>
 #include <mutex>
+#include <memory>
 #include <stop_token>
 #include <thread>
 #include <type_traits>
@@ -22,6 +23,7 @@
 #include "baseline_pool.hpp"
 #include "pinning.hpp"
 #include "placement.hpp"
+#include "steal_pool.hpp"
 #include "thread_pool/thread_pool.hpp"
 
 namespace {
@@ -172,6 +174,59 @@ void BM_Throughput_PostBatch(benchmark::State& state) {
     }
 }
 
+// Tasks that create tasks (Stage 18): one task is posted from outside, every
+// inner node of a binary tree posts its two children, and a node is complete
+// when both children are (a fork-join tree without blocking, so that it runs
+// on every pool). Empty nodes: only the scheduling is measured. The nodes'
+// counters are allocated once; each task captures a pointer and an index.
+constexpr std::uint32_t kTreeNodes = (1u << 14) - 1;
+
+template <typename Pool>
+struct ForkJoin {
+    Pool* pool = nullptr;
+    std::unique_ptr<std::atomic<int>[]> open{new std::atomic<int>[kTreeNodes]};  // children not complete
+    std::atomic<bool> done{false};
+
+    void run(std::uint32_t i) {
+        const std::uint32_t left = 2 * i + 1;
+        if (left < kTreeNodes) {
+            open[i].store(2, std::memory_order_relaxed);
+            pool->post([this, left] { run(left); });
+            pool->post([this, left] { run(left + 1); });
+            return;
+        }
+        // A leaf: report upwards while this was the last child.
+        while (i != 0) {
+            i = (i - 1) / 2;
+            if (open[i].fetch_sub(1, std::memory_order_acq_rel) != 1) return;
+        }
+        done.store(true, std::memory_order_release);
+        done.notify_one();
+    }
+};
+
+template <typename Pool>
+void BM_ForkJoin(benchmark::State& state) {
+    ForkJoin<Pool> tree;  // before the pool: it outlives the workers
+    const auto workers = static_cast<std::size_t>(state.range(0));
+    const auto pin_mode = bench::pin::mode_from_env();
+    const auto threads_before = bench::pin::thread_ids();
+    bench::Placed<Pool> placed(workers);
+    tree.pool = &placed.pool;
+    bench::pin::Pinning pinning(pin_mode, threads_before, workers);
+    if (!pinning.error().empty()) {
+        state.SkipWithError(pinning.error());
+        return;
+    }
+    if (pin_mode != bench::pin::Mode::none) state.SetLabel(bench::pin::name(pin_mode));
+    for (auto _ : state) {
+        tree.done.store(false, std::memory_order_relaxed);
+        placed.pool.post([&tree] { tree.run(0); });
+        tree.done.wait(false, std::memory_order_acquire);
+    }
+    state.SetItemsProcessed(state.iterations() * kTreeNodes);
+}
+
 // The sizes divide kBatch.
 void BatchArgs(benchmark::internal::Benchmark* b) {
     for (const int workers : {1, 2, 4, 8, 24}) {
@@ -298,6 +353,7 @@ using bench::RingPool;
 using bench::HeapRingPool;
 using bench::Small16Pool;
 using bench::Ring16Pool;
+using bench::StealPool;
 using Cv = std::condition_variable;
 using CvAny = std::condition_variable_any;
 
@@ -357,5 +413,11 @@ BENCHMARK_TEMPLATE(BM_Throughput_Post_AfterBurst, StopCbPool)->Apply(ThreadArgs)
 BENCHMARK_TEMPLATE(BM_Throughput_Post_AfterBurst, RingPool)->Apply(ThreadArgs)->UseRealTime();
 // Stage 16: post_batch.
 BENCHMARK(BM_Throughput_PostBatch)->Apply(BatchArgs)->UseRealTime();
+// Stage 18: work stealing.
+BENCHMARK_TEMPLATE(BM_ForkJoin, ThreadPool)->Apply(ThreadArgs)->UseRealTime();
+BENCHMARK_TEMPLATE(BM_ForkJoin, StopCbPool)->Apply(ThreadArgs)->UseRealTime();
+BENCHMARK_TEMPLATE(BM_ForkJoin, StealPool)->Apply(ThreadArgs)->UseRealTime();
+BENCHMARK_TEMPLATE(BM_Throughput_Post, StealPool)->Apply(ThreadArgs)->UseRealTime();
+BENCHMARK_TEMPLATE(BM_Throughput_Counter, StealPool)->Apply(ThreadArgs)->UseRealTime();
 
 BENCHMARK_MAIN();

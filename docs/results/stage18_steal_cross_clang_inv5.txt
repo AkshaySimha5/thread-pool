@@ -1,0 +1,83 @@
+2026-12-23T16:16:05+05:30
+Running C:\Users\Akshay\AppData\Local\Temp\claude\s\773066574759\scratchpad\b-clangpp\benchmarks\micro_bench.exe
+Run on (24 X 4392 MHz CPU s)
+CPU Caches:
+  L1 Data 48 KiB (x12)
+  L1 Instruction 32 KiB (x12)
+  L2 Unified 1024 KiB (x12)
+  L3 Unified 32768 KiB (x2)
+------------------------------------------------------------------------------------------------------------
+Benchmark                                                  Time             CPU   Iterations UserCounters...
+------------------------------------------------------------------------------------------------------------
+BM_Throughput_Post<StealPool>/4/real_time_mean      15266902 ns      7670455 ns            5 items_per_second=656.201k/s submit_share=0.99942 pin=cross
+BM_Throughput_Post<StealPool>/4/real_time_median    15115827 ns      7102273 ns            5 items_per_second=661.558k/s submit_share=0.99949 pin=cross
+BM_Throughput_Post<StealPool>/4/real_time_stddev      734024 ns      2580384 ns            5 items_per_second=30.9665k/s submit_share=151.002u pin=cross
+BM_Throughput_Post<StealPool>/4/real_time_cv            4.81 %         33.64 %             5 items_per_second=4.72% submit_share=0.02% pin=cross
+BM_ForkJoin<StopCbPool>/2/real_time_mean             3201479 ns        0.000 ns            5 items_per_second=5.18885M/s pin=cross
+BM_ForkJoin<StopCbPool>/2/real_time_median           2997597 ns        0.000 ns            5 items_per_second=5.46538M/s pin=cross
+BM_ForkJoin<StopCbPool>/2/real_time_stddev            430202 ns        0.000 ns            5 items_per_second=666.129k/s pin=cross
+BM_ForkJoin<StopCbPool>/2/real_time_cv                 13.44 %          0.00 %             5 items_per_second=12.84% pin=cross
+BM_ForkJoin<StealPool>/4/real_time_mean               224731 ns        0.000 ns            5 items_per_second=73.2465M/s pin=cross
+BM_ForkJoin<StealPool>/4/real_time_median             217046 ns        0.000 ns            5 items_per_second=75.4818M/s pin=cross
+BM_ForkJoin<StealPool>/4/real_time_stddev              18165 ns        0.000 ns            5 items_per_second=5.3537M/s pin=cross
+BM_ForkJoin<StealPool>/4/real_time_cv                   8.08 %          0.00 %             5 items_per_second=7.31% pin=cross
+BM_ForkJoin<ThreadPool>/2/real_time_mean             2894702 ns        0.000 ns            5 items_per_second=5.6615M/s pin=cross
+BM_ForkJoin<ThreadPool>/2/real_time_median           2891273 ns        0.000 ns            5 items_per_second=5.66636M/s pin=cross
+BM_ForkJoin<ThreadPool>/2/real_time_stddev             58556 ns        0.000 ns            5 items_per_second=114.127k/s pin=cross
+BM_ForkJoin<ThreadPool>/2/real_time_cv                  2.02 %          0.00 %             5 items_per_second=2.02% pin=cross
+BM_ForkJoin<StealPool>/1/real_time_mean               724263 ns        0.000 ns            5 items_per_second=22.6698M/s pin=cross
+BM_ForkJoin<StealPool>/1/real_time_median             708517 ns        0.000 ns            5 items_per_second=23.1229M/s pin=cross
+BM_ForkJoin<StealPool>/1/real_time_stddev              39218 ns        0.000 ns            5 items_per_second=1.14503M/s pin=cross
+BM_ForkJoin<StealPool>/1/real_time_cv                   5.41 %          0.00 %             5 items_per_second=5.05% pin=cross
+BM_ForkJoin<ThreadPool>/4/real_time_mean             1542949 ns        0.000 ns            5 items_per_second=10.6201M/s pin=cross
+BM_ForkJoin<ThreadPool>/4/real_time_median           1549837 ns        0.000 ns            5 items_per_second=10.5708M/s pin=cross
+BM_ForkJoin<ThreadPool>/4/real_time_stddev             24373 ns        0.000 ns            5 items_per_second=170.967k/s pin=cross
+BM_ForkJoin<ThreadPool>/4/real_time_cv                  1.58 %          0.00 %             5 items_per_second=1.61% pin=cross
+BM_ForkJoin<StopCbPool>/4/real_time_mean             1600909 ns        0.000 ns            5 items_per_second=10.2453M/s pin=cross
+BM_ForkJoin<StopCbPool>/4/real_time_median           1624082 ns        0.000 ns            5 items_per_second=10.0875M/s pin=cross
+BM_ForkJoin<StopCbPool>/4/real_time_stddev             60159 ns        0.000 ns            5 items_per_second=389.118k/s pin=cross
+BM_ForkJoin<StopCbPool>/4/real_time_cv                  3.76 %          0.00 %             5 items_per_second=3.80% pin=cross
+BM_Throughput_Post<StopCbPool>/1/real_time_mean      2276051 ns      1979167 ns            5 items_per_second=4.40044M/s submit_share=0.951238 pin=cross
+BM_Throughput_Post<StopCbPool>/1/real_time_median    2301347 ns      1822917 ns            5 items_per_second=4.34528M/s submit_share=0.95204 pin=cross
+BM_Throughput_Post<StopCbPool>/1/real_time_stddev      98198 ns       232924 ns            5 items_per_second=199.02k/s submit_share=0.0183194 pin=cross
+BM_Throughput_Post<StopCbPool>/1/real_time_cv           4.31 %         11.77 %             5 items_per_second=4.52% submit_share=1.93% pin=cross
+BM_ForkJoin<ThreadPool>/1/real_time_mean              845802 ns        0.000 ns            5 items_per_second=19.6355M/s pin=cross
+BM_ForkJoin<ThreadPool>/1/real_time_median            787295 ns        0.000 ns            5 items_per_second=20.8092M/s pin=cross
+BM_ForkJoin<ThreadPool>/1/real_time_stddev            117176 ns        0.000 ns            5 items_per_second=2.40502M/s pin=cross
+BM_ForkJoin<ThreadPool>/1/real_time_cv                 13.85 %          0.00 %             5 items_per_second=12.25% pin=cross
+BM_Throughput_Post<StopCbPool>/2/real_time_mean      2466869 ns      1239224 ns            5 items_per_second=4.06267M/s submit_share=0.993259 pin=cross
+BM_Throughput_Post<StopCbPool>/2/real_time_median    2537534 ns      1346983 ns            5 items_per_second=3.94083M/s submit_share=0.992998 pin=cross
+BM_Throughput_Post<StopCbPool>/2/real_time_stddev     128305 ns       240956 ns            5 items_per_second=215.049k/s submit_share=858.155u pin=cross
+BM_Throughput_Post<StopCbPool>/2/real_time_cv           5.20 %         19.44 %             5 items_per_second=5.29% submit_share=0.09% pin=cross
+BM_Throughput_Post<StealPool>/2/real_time_mean       2828732 ns      2031250 ns            5 items_per_second=3.54695M/s submit_share=0.993312 pin=cross
+BM_Throughput_Post<StealPool>/2/real_time_median     2844375 ns      2083333 ns            5 items_per_second=3.51571M/s submit_share=0.993308 pin=cross
+BM_Throughput_Post<StealPool>/2/real_time_stddev      177604 ns       116462 ns            5 items_per_second=235.142k/s submit_share=1.08759m pin=cross
+BM_Throughput_Post<StealPool>/2/real_time_cv            6.28 %          5.73 %             5 items_per_second=6.63% submit_share=0.11% pin=cross
+BM_Throughput_Post<ThreadPool>/1/real_time_mean      2332861 ns      2148438 ns            5 items_per_second=4.28867M/s submit_share=0.972772 pin=cross
+BM_Throughput_Post<ThreadPool>/1/real_time_median    2337792 ns      2197266 ns            5 items_per_second=4.27754M/s submit_share=0.974052 pin=cross
+BM_Throughput_Post<ThreadPool>/1/real_time_stddev      57514 ns       204263 ns            5 items_per_second=105.643k/s submit_share=5.65078m pin=cross
+BM_Throughput_Post<ThreadPool>/1/real_time_cv           2.47 %          9.51 %             5 items_per_second=2.46% submit_share=0.58% pin=cross
+BM_Throughput_Post<StopCbPool>/4/real_time_mean     13063830 ns      5312500 ns            5 items_per_second=765.937k/s submit_share=0.999416 pin=cross
+BM_Throughput_Post<StopCbPool>/4/real_time_median   13014350 ns      4687500 ns            5 items_per_second=768.383k/s submit_share=0.999433 pin=cross
+BM_Throughput_Post<StopCbPool>/4/real_time_stddev     362017 ns      1781524 ns            5 items_per_second=20.9626k/s submit_share=180.777u pin=cross
+BM_Throughput_Post<StopCbPool>/4/real_time_cv           2.77 %         33.53 %             5 items_per_second=2.74% submit_share=0.02% pin=cross
+BM_Throughput_Post<ThreadPool>/4/real_time_mean     14263310 ns      6510417 ns            5 items_per_second=707.64k/s submit_share=0.999465 pin=cross
+BM_Throughput_Post<ThreadPool>/4/real_time_median   13929058 ns      6510417 ns            5 items_per_second=717.924k/s submit_share=0.999475 pin=cross
+BM_Throughput_Post<ThreadPool>/4/real_time_stddev    1626195 ns      2435975 ns            5 items_per_second=71.8508k/s submit_share=201.34u pin=cross
+BM_Throughput_Post<ThreadPool>/4/real_time_cv          11.40 %         37.42 %             5 items_per_second=10.15% submit_share=0.02% pin=cross
+BM_Throughput_Post<StealPool>/1/real_time_mean       2182932 ns      1875000 ns            5 items_per_second=4.58376M/s submit_share=0.994831 pin=cross
+BM_Throughput_Post<StealPool>/1/real_time_median     2188262 ns      1822917 ns            5 items_per_second=4.56984M/s submit_share=0.994386 pin=cross
+BM_Throughput_Post<StealPool>/1/real_time_stddev       60127 ns       339542 ns            5 items_per_second=125.384k/s submit_share=717.794u pin=cross
+BM_Throughput_Post<StealPool>/1/real_time_cv            2.75 %         18.11 %             5 items_per_second=2.74% submit_share=0.07% pin=cross
+BM_ForkJoin<StealPool>/2/real_time_mean               440772 ns        0.000 ns            5 items_per_second=38.1855M/s pin=cross
+BM_ForkJoin<StealPool>/2/real_time_median             408113 ns        0.000 ns            5 items_per_second=40.1433M/s pin=cross
+BM_ForkJoin<StealPool>/2/real_time_stddev              89099 ns        0.000 ns            5 items_per_second=6.31661M/s pin=cross
+BM_ForkJoin<StealPool>/2/real_time_cv                  20.21 %          0.00 %             5 items_per_second=16.54% pin=cross
+BM_ForkJoin<StopCbPool>/1/real_time_mean              848435 ns        0.000 ns            5 items_per_second=19.3379M/s pin=cross
+BM_ForkJoin<StopCbPool>/1/real_time_median            838301 ns        0.000 ns            5 items_per_second=19.5431M/s pin=cross
+BM_ForkJoin<StopCbPool>/1/real_time_stddev             37000 ns        0.000 ns            5 items_per_second=809.446k/s pin=cross
+BM_ForkJoin<StopCbPool>/1/real_time_cv                  4.36 %          0.00 %             5 items_per_second=4.19% pin=cross
+BM_Throughput_Post<ThreadPool>/2/real_time_mean      2542097 ns      1644737 ns            5 items_per_second=3.94077M/s submit_share=0.992888 pin=cross
+BM_Throughput_Post<ThreadPool>/2/real_time_median    2562544 ns      1644737 ns            5 items_per_second=3.90237M/s submit_share=0.992909 pin=cross
+BM_Throughput_Post<ThreadPool>/2/real_time_stddev     118226 ns       335731 ns            5 items_per_second=188.414k/s submit_share=1.09623m pin=cross
+BM_Throughput_Post<ThreadPool>/2/real_time_cv           4.65 %         20.41 %             5 items_per_second=4.78% submit_share=0.11% pin=cross

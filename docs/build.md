@@ -67,7 +67,7 @@ Tests are built by default (`-DTHREAD_POOL_BUILD_TESTS=OFF` to skip).
 | `thread_pool_test` | `ThreadPool`: results, exceptions, move-only arguments, `post` (all tasks run, arguments and move-only callables, FIFO order with one worker, rejected after shutdown), concurrent submitters, drain on shutdown, submit after shutdown, 64-byte alignment on the stack and the heap, plus the same stress loops as `baseline_pool_test` (repeated construct/destroy, 5000 round trips, bursts with pauses; ctest enforces a 120 s timeout) | always (unless tests are off) |
 | `post_batch_test` | `ThreadPool::post_batch`: every task runs (batches of 0 to 1000), copies from an lvalue range or a view and moves from an rvalue container, each batch stays together with several producers, one call wakes enough sleeping workers, the range may use the pool, and nothing is queued after shutdown, when a copy throws, or when any single allocation fails (the test replaces `operator new`; this last check is skipped with Clang's ThreadSanitizer, whose runtime defines `operator new` itself). ctest timeout 120 s | always (unless tests are off) |
 | `post_terminate_test`, `post_batch_terminate_test` | `ThreadPool::post` and `post_batch` (the same program, run with the argument `batch`): an exception escaping a posted task calls `std::terminate`. Runs in its own process; the test's terminate handler exits with 0, so reaching the end of `main` (after 10 s) is the failure | always (unless tests are off) |
-| `baseline_pool_test` | Every benchmark comparison pool (`CvPool`, `StopCbPool`, `SkipNotifyPool`, `SpinPool`, the `AnyCvPool` variants of Stages 5 and 6 and the `StepPool` variants of Stage 8): results, drain on destruction, repeated immediate construct/destroy, 5000 submit-and-wait round trips, and bursts with pauses (a lost wakeup or a skipped needed notify hangs; ctest enforces a 120 s timeout) | only with `-DTHREAD_POOL_BUILD_BENCHMARKS=ON` |
+| `baseline_pool_test` | Every benchmark comparison pool (`CvPool`, `StopCbPool`, `SkipNotifyPool`, `SpinPool`, the `AnyCvPool` variants of Stages 5 and 6 and the `StepPool` variants of Stage 8, `StealPool`): results, drain on destruction, repeated immediate construct/destroy, 5000 submit-and-wait round trips, and bursts with pauses (a lost wakeup or a skipped needed notify hangs; ctest enforces a 120 s timeout). For `StealPool` also trees of tasks that post tasks, and a task that can only finish once another worker has stolen from it | only with `-DTHREAD_POOL_BUILD_BENCHMARKS=ON` |
 
 ```powershell
 # Ninja builds (GCC / Clang)
@@ -251,6 +251,7 @@ work.
 | `BM_Throughput_Counter` | Tasks/sec, completion tracked with an atomic counter; uses `submit` and discards each future. Also reports `submit_share` (and `notify_share`), as below |
 | `BM_Throughput_Post` | The same as `BM_Throughput_Counter`, but with `post` (no future at all). The two share one function, so the gap between them is the cost of the future |
 | `BM_Throughput_PostBatch` | `BM_Throughput_Post` for `ThreadPool` with the same 10,000 tasks posted through `post_batch`; the arguments are workers and tasks per call (Stage 16) |
+| `BM_ForkJoin` | Tasks/sec for a binary tree of 16,383 empty tasks in which every inner task posts its two children; for `ThreadPool`, `StopCbPool` and `StealPool` (Stage 18) |
 | `BM_Throughput_Post_AfterBurst` | `BM_Throughput_Post` after the queue has once held 1,000,000 tasks, for `StopCbPool` and `RingPool` (Stage 15) |
 | `BM_Throughput_Futures` | Tasks/sec, every future collected and waited on. Also reports `submit_share` (fraction of the time spent in the submit loop; near 1 means the submitting thread is the bottleneck) and, for `SkipNotifyPool` / `SpinPool`, `notify_share` (fraction of submits that called `notify_one()`) |
 | `BM_RoundTrip_Idle` | Submit one task to an idle (sleeping) pool and wait: wake-up latency |
@@ -274,6 +275,7 @@ futures, and differ only in thread and wake-up machinery:
 | `bench::AnyTokenPool` | as `StopCbPool` | `condition_variable_any::wait(lock, stop_token, pred)` and no `stop_callback` of its own, as `ThreadPool` before Stage 7 (`BM_Throughput_Post` and `BM_Throughput_Counter`) |
 | `bench::AnyTokenGuardPool` | as `StopCbPool` | as `AnyTokenPool`, but the stop-token `wait` is called only when the queue is empty (only `BM_Throughput_Post`) |
 | `bench::Small16Pool`, `Ring16Pool` | as `StopCbPool` | `StopCbPool` and `RingPool` with `bench::Task16`, a 16-byte `Task` (`detail::BasicTask<8>`, one-pointer buffer) (Stage 13) |
+| `bench::StealPool` | as `StopCbPool` | one queue and lock per worker plus a shared queue, with work stealing (`benchmarks/steal_pool.hpp`) (Stage 18) |
 | `bench::RingPool`, `HeapRingPool` | as `StopCbPool` | `StopCbPool` and `HeapTaskPool` with `bench::RingQueue` (`benchmarks/ring_queue.hpp`), a growable ring buffer, in place of `std::queue` (Stage 12) |
 | `bench::HeapTaskPool`, `HeapOutsidePool` | as `StopCbPool` | `StopCbPool` and `OutsidePool` with `bench::HeapTask`, the heap-only `Task` of Stages 1 to 9 (`benchmarks/heap_task.hpp`); `HeapTaskPool` also `BM_Throughput_Counter` |
 | `bench::OutsidePool`, `CheckPool`, `CallPool`, `ReplicaPool` | as `StopCbPool` | as `StopCbPool`; the submit path adds `ThreadPool`'s remaining differences one at a time: `Task` built before the lock, `stopping_` check, non-inlined push (`BENCH_NOINLINE`), and all three (`BM_Throughput_Post`; `ReplicaPool` also `BM_Throughput_Counter`, as the same-run reference for `ThreadPool` before Stage 9) |
@@ -378,6 +380,13 @@ runs; the Stage 16 chart came from:
 
 ```powershell
 .\.venv\Scripts\python tools\plot_bench.py --batch --prefix post_batch --out docs\figures "docs\results\stage16_batch_*.txt"
+```
+
+`--steal` plots `BM_ForkJoin` for `ThreadPool` and `StealPool` from the
+pinned runs; the Stage 18 chart came from:
+
+```powershell
+.\.venv\Scripts\python tools\plot_bench.py --steal --prefix fork_join --out docs\figures "docs\results\stage18_steal_*.txt"
 ```
  `--prefix` puts a name in front of each file,
 for example to keep a later stage's charts beside these. The Stage 1 and
