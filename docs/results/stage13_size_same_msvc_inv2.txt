@@ -1,0 +1,83 @@
+2026-12-20T16:09:06+05:30
+Running C:\Users\Akshay\AppData\Local\Temp\claude\s\773066574759\scratchpad\b-msvc\benchmarks\Release\micro_bench.exe
+Run on (24 X 4392 MHz CPU s)
+CPU Caches:
+  L1 Data 48 KiB (x12)
+  L1 Instruction 32 KiB (x12)
+  L2 Unified 1024 KiB (x12)
+  L3 Unified 32768 KiB (x2)
+--------------------------------------------------------------------------------------------------------------
+Benchmark                                                    Time             CPU   Iterations UserCounters...
+--------------------------------------------------------------------------------------------------------------
+BM_Throughput_Post<StopCbPool>/1/real_time_mean         418243 ns       370168 ns            5 items_per_second=23.9145M/s submit_share=0.849683 pin=same
+BM_Throughput_Post<StopCbPool>/1/real_time_median       420698 ns       379910 ns            5 items_per_second=23.77M/s submit_share=0.850251 pin=same
+BM_Throughput_Post<StopCbPool>/1/real_time_stddev         6727 ns        13776 ns            5 items_per_second=385.637k/s submit_share=9.9951m pin=same
+BM_Throughput_Post<StopCbPool>/1/real_time_cv             1.61 %          3.72 %             5 items_per_second=1.61% submit_share=1.18% pin=same
+BM_Throughput_Post<StopCbPool>/2/real_time_mean         656880 ns       644567 ns            5 items_per_second=15.2244M/s submit_share=0.991021 pin=same
+BM_Throughput_Post<StopCbPool>/2/real_time_median       656142 ns       647445 ns            5 items_per_second=15.2406M/s submit_share=0.991386 pin=same
+BM_Throughput_Post<StopCbPool>/2/real_time_stddev         5628 ns        12038 ns            5 items_per_second=130.195k/s submit_share=946.689u pin=same
+BM_Throughput_Post<StopCbPool>/2/real_time_cv             0.86 %          1.87 %             5 items_per_second=0.86% submit_share=0.10% pin=same
+BM_Throughput_Post<StopCbPool>/4/real_time_mean        1252941 ns      1236511 ns            5 items_per_second=7.98305M/s submit_share=0.998462 pin=same
+BM_Throughput_Post<StopCbPool>/4/real_time_median      1251409 ns      1236511 ns            5 items_per_second=7.99099M/s submit_share=0.998603 pin=same
+BM_Throughput_Post<StopCbPool>/4/real_time_stddev        21185 ns        28103 ns            5 items_per_second=135.069k/s submit_share=249.624u pin=same
+BM_Throughput_Post<StopCbPool>/4/real_time_cv             1.69 %          2.27 %             5 items_per_second=1.69% submit_share=0.03% pin=same
+BM_Throughput_Post<HeapTaskPool>/1/real_time_mean       559135 ns       297383 ns            5 items_per_second=17.8946M/s submit_share=0.538267 pin=same
+BM_Throughput_Post<HeapTaskPool>/1/real_time_median     552734 ns       309774 ns            5 items_per_second=18.0919M/s submit_share=0.537105 pin=same
+BM_Throughput_Post<HeapTaskPool>/1/real_time_stddev      14860 ns        58119 ns            5 items_per_second=463.303k/s submit_share=8.65616m pin=same
+BM_Throughput_Post<HeapTaskPool>/1/real_time_cv           2.66 %         19.54 %             5 items_per_second=2.59% submit_share=1.61% pin=same
+BM_Throughput_Post<HeapTaskPool>/2/real_time_mean       762359 ns       336169 ns            5 items_per_second=13.1225M/s submit_share=0.505173 pin=same
+BM_Throughput_Post<HeapTaskPool>/2/real_time_median     758696 ns       360181 ns            5 items_per_second=13.1805M/s submit_share=0.499624 pin=same
+BM_Throughput_Post<HeapTaskPool>/2/real_time_stddev      17265 ns        69246 ns            5 items_per_second=290.733k/s submit_share=0.0141609 pin=same
+BM_Throughput_Post<HeapTaskPool>/2/real_time_cv           2.26 %         20.60 %             5 items_per_second=2.22% submit_share=2.80% pin=same
+BM_Throughput_Post<HeapTaskPool>/4/real_time_mean      1039605 ns       739051 ns            5 items_per_second=9.62036M/s submit_share=0.696474 pin=same
+BM_Throughput_Post<HeapTaskPool>/4/real_time_median    1037291 ns       752737 ns            5 items_per_second=9.6405M/s submit_share=0.692578 pin=same
+BM_Throughput_Post<HeapTaskPool>/4/real_time_stddev      13623 ns        71407 ns            5 items_per_second=125.884k/s submit_share=0.0164673 pin=same
+BM_Throughput_Post<HeapTaskPool>/4/real_time_cv           1.31 %          9.66 %             5 items_per_second=1.31% submit_share=2.36% pin=same
+BM_Throughput_Post<RingPool>/1/real_time_mean           410650 ns       353774 ns            5 items_per_second=24.3582M/s submit_share=0.898179 pin=same
+BM_Throughput_Post<RingPool>/1/real_time_median         413976 ns       348413 ns            5 items_per_second=24.156M/s submit_share=0.896007 pin=same
+BM_Throughput_Post<RingPool>/1/real_time_stddev           7528 ns        13549 ns            5 items_per_second=448.915k/s submit_share=5.54396m pin=same
+BM_Throughput_Post<RingPool>/1/real_time_cv               1.83 %          3.83 %             5 items_per_second=1.84% submit_share=0.62% pin=same
+BM_Throughput_Post<RingPool>/2/real_time_mean           624047 ns       613133 ns            5 items_per_second=16.0324M/s submit_share=0.994681 pin=same
+BM_Throughput_Post<RingPool>/2/real_time_median         631121 ns       621609 ns            5 items_per_second=15.8448M/s submit_share=0.994744 pin=same
+BM_Throughput_Post<RingPool>/2/real_time_stddev          15417 ns        21425 ns            5 items_per_second=403.728k/s submit_share=939.302u pin=same
+BM_Throughput_Post<RingPool>/2/real_time_cv               2.47 %          3.49 %             5 items_per_second=2.52% submit_share=0.09% pin=same
+BM_Throughput_Post<RingPool>/4/real_time_mean          1173613 ns      1157025 ns            5 items_per_second=8.52189M/s submit_share=0.998687 pin=same
+BM_Throughput_Post<RingPool>/4/real_time_median        1173546 ns      1162190 ns            5 items_per_second=8.52118M/s submit_share=0.998662 pin=same
+BM_Throughput_Post<RingPool>/4/real_time_stddev          15443 ns        21608 ns            5 items_per_second=112.767k/s submit_share=68.7644u pin=same
+BM_Throughput_Post<RingPool>/4/real_time_cv               1.32 %          1.87 %             5 items_per_second=1.32% submit_share=0.01% pin=same
+BM_Throughput_Post<HeapRingPool>/1/real_time_mean       553704 ns       311159 ns            5 items_per_second=18.0686M/s submit_share=0.554786 pin=same
+BM_Throughput_Post<HeapRingPool>/1/real_time_median     559174 ns       321888 ns            5 items_per_second=17.8835M/s submit_share=0.554274 pin=same
+BM_Throughput_Post<HeapRingPool>/1/real_time_stddev      13314 ns        47796 ns            5 items_per_second=435.858k/s submit_share=6.31112m pin=same
+BM_Throughput_Post<HeapRingPool>/1/real_time_cv           2.40 %         15.36 %             5 items_per_second=2.41% submit_share=1.14% pin=same
+BM_Throughput_Post<HeapRingPool>/2/real_time_mean       726988 ns       387056 ns            5 items_per_second=13.7608M/s submit_share=0.542271 pin=same
+BM_Throughput_Post<HeapRingPool>/2/real_time_median     729429 ns       396574 ns            5 items_per_second=13.7093M/s submit_share=0.542588 pin=same
+BM_Throughput_Post<HeapRingPool>/2/real_time_stddev      16068 ns        21282 ns            5 items_per_second=307.002k/s submit_share=0.012061 pin=same
+BM_Throughput_Post<HeapRingPool>/2/real_time_cv           2.21 %          5.50 %             5 items_per_second=2.23% submit_share=2.22% pin=same
+BM_Throughput_Post<HeapRingPool>/4/real_time_mean      1010118 ns       768885 ns            5 items_per_second=9.90747M/s submit_share=0.779446 pin=same
+BM_Throughput_Post<HeapRingPool>/4/real_time_median    1013337 ns       741906 ns            5 items_per_second=9.86839M/s submit_share=0.776431 pin=same
+BM_Throughput_Post<HeapRingPool>/4/real_time_stddev      31326 ns        62385 ns            5 items_per_second=307.767k/s submit_share=0.0269326 pin=same
+BM_Throughput_Post<HeapRingPool>/4/real_time_cv           3.10 %          8.11 %             5 items_per_second=3.11% submit_share=3.46% pin=same
+BM_Throughput_Post<Small16Pool>/1/real_time_mean        378214 ns       260837 ns            5 items_per_second=26.5254M/s submit_share=0.693659 pin=same
+BM_Throughput_Post<Small16Pool>/1/real_time_median      369235 ns       252423 ns            5 items_per_second=27.0831M/s submit_share=0.6746 pin=same
+BM_Throughput_Post<Small16Pool>/1/real_time_stddev       24320 ns        44523 ns            5 items_per_second=1.66063M/s submit_share=0.0362006 pin=same
+BM_Throughput_Post<Small16Pool>/1/real_time_cv            6.43 %         17.07 %             5 items_per_second=6.26% submit_share=5.22% pin=same
+BM_Throughput_Post<Small16Pool>/2/real_time_mean        489811 ns       434375 ns            5 items_per_second=20.4274M/s submit_share=0.862027 pin=same
+BM_Throughput_Post<Small16Pool>/2/real_time_median      493916 ns       421875 ns            5 items_per_second=20.2464M/s submit_share=0.860103 pin=same
+BM_Throughput_Post<Small16Pool>/2/real_time_stddev       12793 ns        25674 ns            5 items_per_second=544.234k/s submit_share=0.0226872 pin=same
+BM_Throughput_Post<Small16Pool>/2/real_time_cv            2.61 %          5.91 %             5 items_per_second=2.66% submit_share=2.63% pin=same
+BM_Throughput_Post<Small16Pool>/4/real_time_mean        852312 ns       850847 ns            5 items_per_second=11.7368M/s submit_share=0.991065 pin=same
+BM_Throughput_Post<Small16Pool>/4/real_time_median      853827 ns       862610 ns            5 items_per_second=11.712M/s submit_share=0.991135 pin=same
+BM_Throughput_Post<Small16Pool>/4/real_time_stddev       17564 ns        29732 ns            5 items_per_second=244.978k/s submit_share=896.408u pin=same
+BM_Throughput_Post<Small16Pool>/4/real_time_cv            2.06 %          3.49 %             5 items_per_second=2.09% submit_share=0.09% pin=same
+BM_Throughput_Post<Ring16Pool>/1/real_time_mean         408565 ns       365070 ns            5 items_per_second=24.4792M/s submit_share=0.883916 pin=same
+BM_Throughput_Post<Ring16Pool>/1/real_time_median       409012 ns       374197 ns            5 items_per_second=24.4491M/s submit_share=0.883672 pin=same
+BM_Throughput_Post<Ring16Pool>/1/real_time_stddev         5269 ns        26609 ns            5 items_per_second=315.771k/s submit_share=9.16152m pin=same
+BM_Throughput_Post<Ring16Pool>/1/real_time_cv             1.29 %          7.29 %             5 items_per_second=1.29% submit_share=1.04% pin=same
+BM_Throughput_Post<Ring16Pool>/2/real_time_mean         623595 ns       620626 ns            5 items_per_second=16.0371M/s submit_share=0.994276 pin=same
+BM_Throughput_Post<Ring16Pool>/2/real_time_median       625887 ns       615157 ns            5 items_per_second=15.9773M/s submit_share=0.994419 pin=same
+BM_Throughput_Post<Ring16Pool>/2/real_time_stddev         5590 ns         7487 ns            5 items_per_second=144.478k/s submit_share=655.074u pin=same
+BM_Throughput_Post<Ring16Pool>/2/real_time_cv             0.90 %          1.21 %             5 items_per_second=0.90% submit_share=0.07% pin=same
+BM_Throughput_Post<Ring16Pool>/4/real_time_mean        1189274 ns      1182292 ns            5 items_per_second=8.40932M/s submit_share=0.998729 pin=same
+BM_Throughput_Post<Ring16Pool>/4/real_time_median      1188121 ns      1171875 ns            5 items_per_second=8.41665M/s submit_share=0.998757 pin=same
+BM_Throughput_Post<Ring16Pool>/4/real_time_stddev        13225 ns        29692 ns            5 items_per_second=93.2508k/s submit_share=109.56u pin=same
+BM_Throughput_Post<Ring16Pool>/4/real_time_cv             1.11 %          2.51 %             5 items_per_second=1.11% submit_share=0.01% pin=same

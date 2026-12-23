@@ -77,6 +77,8 @@ benchmarks/
     pinning.hpp            optional thread pinning (BENCH_PIN, Windows)
     ring_queue.hpp         RingQueue, a growable ring buffer that never
                            frees, for the queue comparison of Stage 12
+    layout_probe.cpp       throughput by the pool's position within a
+                           cache line (Stage 13)
 docs/build.md              build, test, sanitizer and benchmark commands
 docs/ci.md                 GitHub Actions: what runs, how to watch, trigger
                            and read a run
@@ -133,9 +135,10 @@ the option is ignored. Sanitizers therefore run on Linux in CI.
 A GitHub Actions workflow ([docs/ci.md](docs/ci.md)) builds and runs
 `ctest` (`task_test`, `thread_pool_test`, `post_terminate_test`,
 `baseline_pool_test`)
-on every push to `main`. Run #14 (commit `2f696d1`, the first with the
-benchmark thread pinning of Stage 11, `benchmarks/pinning.hpp`) passed
-all 11 jobs. Earlier milestones: run #12 (commit `2ad39ed`), the
+on every push to `main`. Run #15 (commit `7261810`, the first with
+`RingQueue` and its test, Stage 12) passed all 11 jobs. Earlier
+milestones: run #14 (commit `2f696d1`), the benchmark thread pinning of
+Stage 11; run #12 (commit `2ad39ed`), the
 small-buffer `Task` of Stage 10 and `task_test`; run #10 (commit
 `9420db8`), `Task` built under the lock (Stage 9); run #6 (commit `8b9b0a4`), the `stop_callback` design of
 Stage 7; the first passing run, #2 (commit `9e5c405`), the earlier
@@ -210,7 +213,9 @@ What this does and does not show:
   callable type and storage kind, instead of a virtual base class, which
   needed a heap object to carry its vtable pointer. The `noexcept`-move
   condition keeps the `Task`'s own moves `noexcept`. `sizeof(Task)` grew
-  from 8 to 32 bytes.
+  from 8 to 32 bytes. Since Stage 13 the buffer size is a template
+  parameter (`detail::BasicTask<N>`, with `Task` the 24-byte one), so the
+  benchmarks can measure other sizes.
 - **Cost per task**: with `post` and a small callable, no heap
   allocation of its own (the queue's own block allocations aside); with
   `submit`, one (the `packaged_task` shared state; the `packaged_task`
@@ -331,8 +336,23 @@ against Skip isolates spinning. How to run: see
     `RingQueue`), pinned `same` and `cross`. Three invocations per
     toolchain, layout order alternated, one process at a time, about 15
     minutes.
+  - **Stage 13, `Task` size and the MSVC levels**, three runs, one
+    process at a time:
+    - `post` throughput at 1, 2 and 4 workers, pinned `same` and
+      `cross`, for the 32-byte `Task` (`StopCbPool`, `RingPool`), a
+      16-byte one with an 8-byte buffer (`Small16Pool`, `Ring16Pool`)
+      and the heap-only one (`HeapTaskPool`, `HeapRingPool`); three
+      invocations per toolchain, about 22 minutes (`stage13_size_*`).
+    - MSVC only: `StopCbPool`, `RingPool` and `HeapTaskPool` at 2 and 4
+      workers, pinned `same`, in 15 separate processes of 3 repetitions
+      each (`stage13_levels_*`).
+    - `layout_probe` (see [docs/build.md](docs/build.md)): the same loop
+      with the pool built at each 8-byte offset within a cache line, the
+      benchmark's counter either just before the pool or on its own
+      lines, pinned to one group on Windows; 3 processes on MSVC, 2 on GCC
+      and Clang (`stage13_layout_*`).
 - Raw output of every stage is in [docs/results/](docs/results/), one set
-  of files per stage (`stage1_*` to `stage12_*`); the tables below were
+  of files per stage (`stage1_*` to `stage13_*`); the tables below were
   copied from those files.
 - **Runs that overlapped with another benchmark run.** The timestamps in
   the raw output show two benchmark processes running at the same time on
@@ -991,8 +1011,61 @@ Across groups at 1 worker, ring ÷ deque on MSVC: small-buffer 1.47–1.57
 On MSVC, `StopCbPool` (pinned, one group) ran at two levels in different
 invocations, each stable within its invocation: 2 workers 14.6M against
 20.2M items/s, 4 workers 7.7M against 10.9M to 11.7M. `RingPool` stayed
-at 16.5M to 17.4M and 8.4M to 9.3M. The wide MSVC ranges above come from
-that.
+at 16.5M to 17.4M and 8.4M to 9.3M here, but showed two levels as well
+in Stage 13. The wide MSVC ranges above come from that; Stage 13 finds
+the cause.
+
+### Results: Stage 13, `Task` size
+
+**16-byte ÷ 32-byte `Task`** (`Small16Pool` ÷ `StopCbPool` with the
+deque, `Ring16Pool` ÷ `RingPool` with the ring; range over the
+invocations where both rows have cv < 5%, count of 3 in brackets):
+
+| Toolchain, layout | deque, 1 / 2 / 4 workers | ring, 1 / 2 / 4 workers |
+|---|---|---|
+| GCC, cross | 1.12–1.24 (3) / – (1.06 to 1.14 ⚠) / 1.18–1.26 (3) | – (0.92 to 1.06 ⚠) / – (1.14 to 1.21 ⚠) / 1.16–1.19 (3) |
+| Clang, cross | 1.16–1.17 (3) / – (1.09 to 1.21 ⚠) / 1.20–1.24 (3) | 1.01–1.03 (2) / – (1.14 to 1.33 ⚠) / 1.16–1.19 (3) |
+| GCC, same | 1.01–1.07 (3) / 1.00–1.05 (2) / 1.03–1.08 (3) | 0.97–1.01 (2) / 1.01–1.02 (2) / 0.99–1.00 (2) |
+| Clang, same | 1.03–1.10 (3) / 1.06–1.07 (2) / 1.06–1.07 (2) | 0.99–1.04 (3) / 1.01 (2) / 1.02 (2) |
+
+At 2 workers across groups, against the heap-only `Task`: the 32-byte
+`Task` 0.78–0.80 (GCC, 2 stable) and 0.83–0.86 (Clang, 2 stable) with the
+deque; the 16-byte one 0.83 (Clang, 1 stable), otherwise ⚠ (means 0.85
+to 1.05 with either queue). MSVC rows are left out: their spread is the
+layout effect below.
+
+### Results: Stage 13, the MSVC levels
+
+**15 separate processes**, MSVC, pinned to one group, items/s:
+
+| Pool | 2 workers | 4 workers |
+|---|---|---|
+| `StopCbPool` | 14.4M–15.7M in 8 processes, 16.7M–17.3M in 2, 18.7M–20.2M in 5 | 7.8M–8.0M in 8, 8.9M–9.1M in 2, 10.5M–11.8M in 5 |
+| `RingPool` | 16.3M–18.1M in 11, 18.9M–19.5M in 4 | 8.5M–9.4M in 11, 10.1M–10.3M in 4 |
+| `HeapTaskPool` | 12.8M–14.3M | 9.4M–10.4M |
+
+Each process stayed at one level for both worker counts, and the
+`StopCbPool` and `RingPool` levels did not go together.
+
+**`layout_probe`, MSVC**, the pool at each offset within a cache line
+(millions of items/s, range over 3 processes and both counter
+placements; an earlier run of the same loop in 4 processes had the same
+fast offsets):
+
+| Pool offset (bytes) | 0 | 8 | 16 | 24 | 32 | 40 | 48 | 56 |
+|---|---|---|---|---|---|---|---|---|
+| `StopCbPool`, 2 workers | 15.5–15.9 | 14.7–15.2 | **19.6–21.1** | **18.8–20.1** | 16.0–16.5 | 15.1–16.1 | 15.4–16.4 | 15.6–16.1 |
+| `RingPool`, 2 workers | 16.5–17.6 | 15.8–17.1 | 15.1–17.1 | **19.2–21.7** | **17.6–20.2** | 15.9–16.2 | 16.8–17.9 | 16.6–17.9 |
+| `StopCbPool`, 4 workers | 7.8–8.4 | 7.5–8.0 | **10.6–11.2** | **10.7–11.8** | 8.5–8.9 | 8.0–8.4 | 8.0–8.3 | 8.0–8.4 |
+| `RingPool`, 4 workers | 8.7–8.8 | 8.1–8.3 | 7.7–8.3 | **10.3–11.2** | **10.1–11.1** | 8.2–8.6 | 8.4–8.8 | 8.4–8.8 |
+
+Where the benchmark's counter sits (just before the pool or on its own
+lines) made no difference. On MSVC the queue is the pool's first member,
+then `std::mutex` (80 bytes), then `std::condition_variable` (72 bytes);
+`std::queue` is 40 bytes and `RingQueue` 32, so the fast offsets put the
+mutex at byte 56 or 0 of a cache line in both pools. On GCC and Clang the
+offset made no difference (4 workers flat within 0.2M; 2 workers 6.2M to
+8.7M with no pattern by offset).
 
 ### Results: reproducibility of the key comparisons
 
@@ -1242,7 +1315,8 @@ cv under 5%.
   reproduced in Stage 12*: 0.79x in one invocation, 1.08x and 1.11x in
   the other two, all stable, because `StopCbPool` there runs at two
   levels (7.7M or 10.9M to 11.7M items/s). Stage 11 saw only the lower
-  one.
+  one. Stage 13 traces the levels to the pool's position in memory (see
+  below).
 - **Stage 12: the deque does not explain the cross-group cost at 2
   workers on GCC.** With `RingQueue`, the small-buffer `Task` is still
   slower there (0.70x to 0.75x of the heap-only `Task`, 2 invocations
@@ -1255,6 +1329,26 @@ cv under 5%.
   GCC at 1 worker, 0.93x to 1.22x). On MSVC within one group, mixed
   (0.80x to 1.13x, see the two `StopCbPool` levels); across groups at 1
   worker the ring is faster with both `Task` types (1.24x to 1.57x).
+- **Stage 13: on MSVC the throughput level at 2 and 4 workers is set by
+  where the pool sits relative to a cache line** (*reproduced*: 7
+  processes, two probe builds, the same fast offsets in each). With the
+  mutex at byte 56 or 0 of a line, `StopCbPool` runs at 18.8M to 21.1M
+  items/s at 2 workers against 14.7M to 16.5M at the other offsets
+  (medians 1.25x), and 10.6M to 11.8M at 4 workers against 7.5M to 8.9M
+  (1.35x). `RingPool`, whose mutex sits 8 bytes earlier, has its fast
+  offsets 8 bytes later (medians 1.17x and 1.25x). The pool's stack position changes from process to
+  process, which is why `micro_bench` showed different levels in
+  different processes (Stages 11 and 12). The probe cannot tell the
+  mutex from the condition variable that follows it. `ThreadPool` has
+  the same member order as `StopCbPool`, so it should behave the same
+  (not measured). No such effect on GCC or Clang.
+- **Stage 13: across groups, a smaller `Task` is faster on GCC and
+  Clang** (*reproduced*: 16-byte ÷ 32-byte 1.16x to 1.26x at 4 workers
+  with either queue, 1.12x to 1.24x at 1 worker with the deque, all 3
+  invocations stable). Within one group the difference is small (0.97x
+  to 1.10x). At 2 workers across groups the 16-byte `Task` is between
+  the 32-byte and the heap-only one, all ⚠, so that cost is smaller but
+  not shown to be gone.
 - **Unpinned is faster than pinned to one group at 1 worker on GCC and
   Clang** (`StopCbPool` 11.6M to 12.0M items/s against 9.0M to 9.1M,
   invocations 2 and 3). The pinned layouts put each thread on its own
@@ -1438,17 +1532,19 @@ cv under 5%.
 
 ### Next experiments
 
-- Find why the small-buffer `Task` is slower on GCC (and possibly Clang)
-  at 2 workers across groups: Stage 12 rules out the deque on GCC. The
-  `Task` is 32 bytes against 8, so each queue slot moves more data
-  between the two L3 groups; a 16-byte variant of the small-buffer
-  `Task` would test that.
-- Find what decides the two levels of `StopCbPool` on MSVC at 2 and 4
-  workers, pinned (Stage 12); `RingPool` did not show them.
-- Whether `ThreadPool` should use `RingQueue`: faster on GCC and Clang
-  within one group and on MSVC across groups at 1 worker, but below
-  `StopCbPool`'s upper level on MSVC at 2 and 4 workers (Stage 12).
-  Needs the MSVC levels explained first.
+- Fix the MSVC layout effect in `ThreadPool`: align the mutex to a
+  cache line (`alignas(64)`, which puts it at byte 0, one of the fast
+  positions in Stage 13), measure `ThreadPool` and `StopCbPool` with
+  `layout_probe` and `micro_bench` on all three toolchains, and check
+  that the level no longer changes between processes.
+- With the layout fixed, decide whether `ThreadPool` should use
+  `RingQueue` (Stage 12: faster on GCC and Clang within one group;
+  MSVC comparisons there were mixed by the layout levels).
+- Whether `ThreadPool` should use a 16-byte `Task` (faster across
+  groups on GCC and Clang, Stage 13). The cost: a `packaged_task` (16
+  bytes in libstdc++, 24 in MSVC's library) no longer fits in an 8-byte
+  buffer, so every `submit` would allocate one more time. Measure
+  `submit` as well as `post`.
 - An SMT layout for `BENCH_PIN`: the submitting thread and one worker on
   the two logical processors of one core, to test whether that explains
   the faster unpinned 1-worker runs on GCC and Clang (Stage 11).

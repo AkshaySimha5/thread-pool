@@ -65,6 +65,9 @@ void throughput_counter(benchmark::State& state) {
     const auto task = [&remaining] {
         if (remaining.fetch_sub(1, std::memory_order_acq_rel) == 1) remaining.notify_one();
     };
+    // post() wraps the task in a lambda of the same size; the 16-byte Task
+    // of Stage 13 must store it inline, or it would measure a heap Task.
+    static_assert(bench::Task16::stores_inline<decltype(task)>);
     clock::duration submit_time{}, total_time{};
     for (auto _ : state) {
         remaining.store(kBatch, std::memory_order_relaxed);
@@ -216,6 +219,8 @@ using bench::HeapTaskPool;
 using bench::HeapOutsidePool;
 using bench::RingPool;
 using bench::HeapRingPool;
+using bench::Small16Pool;
+using bench::Ring16Pool;
 using Cv = std::condition_variable;
 using CvAny = std::condition_variable_any;
 
@@ -266,6 +271,8 @@ BENCHMARK_TEMPLATE(BM_Throughput_Post, HeapTaskPool)->Apply(ThreadArgs)->UseReal
 BENCHMARK_TEMPLATE(BM_Throughput_Post, HeapOutsidePool)->Apply(ThreadArgs)->UseRealTime();
 BENCHMARK_TEMPLATE(BM_Throughput_Post, RingPool)->Apply(ThreadArgs)->UseRealTime();
 BENCHMARK_TEMPLATE(BM_Throughput_Post, HeapRingPool)->Apply(ThreadArgs)->UseRealTime();
+BENCHMARK_TEMPLATE(BM_Throughput_Post, Small16Pool)->Apply(ThreadArgs)->UseRealTime();
+BENCHMARK_TEMPLATE(BM_Throughput_Post, Ring16Pool)->Apply(ThreadArgs)->UseRealTime();
 BENCHMARK_TEMPLATE(BM_Throughput_Counter, HeapTaskPool)->Apply(ThreadArgs)->UseRealTime();
 
 BENCHMARK_MAIN();

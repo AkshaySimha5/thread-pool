@@ -134,5 +134,7 @@ int main() {
     check_pool<bench::HeapOutsidePool>("HeapOutsidePool");
     check_pool<bench::RingPool>("RingPool");
     check_pool<bench::HeapRingPool>("HeapRingPool");
+    check_pool<bench::Small16Pool>("Small16Pool");
+    check_pool<bench::Ring16Pool>("Ring16Pool");
     std::cout << "all baseline tests passed\n";
 }

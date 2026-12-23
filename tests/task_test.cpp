@@ -21,7 +21,10 @@
         }                                                                  \
     } while (0)
 
+using thread_pool::detail::BasicTask;
 using thread_pool::detail::Task;
+// The smallest buffer: one pointer, 16 bytes in all (benchmarks, Stage 13).
+using Task16 = BasicTask<sizeof(void*)>;
 
 namespace {
 
@@ -114,35 +117,35 @@ void storage_choice() {
 
 // Construct, move-construct, move-assign (into empty and into occupied),
 // run; every object constructed must be destroyed exactly once.
-template <typename Fn>
+template <typename Fn, typename TaskT = Task>
 void lifetimes() {
     Counts c;
     {
-        Task a{Fn(&c)};
+        TaskT a{Fn(&c)};
         CHECK(static_cast<bool>(a));
         a();
         CHECK(c.runs == 1);
 
-        Task b(std::move(a));
+        TaskT b(std::move(a));
         CHECK(!a);
         CHECK(static_cast<bool>(b));
         b();
         CHECK(c.runs == 2);
 
-        Task d;
-        d = std::move(b);  // into an empty Task
+        TaskT d;
+        d = std::move(b);  // into an empty task
         CHECK(!b);
         d();
         CHECK(c.runs == 3);
 
-        Task e{Fn(&c)};
-        e = std::move(d);  // into an occupied Task: the old callable is destroyed
+        TaskT e{Fn(&c)};
+        e = std::move(d);  // into an occupied task: the old callable is destroyed
         CHECK(!d);
         e();
         CHECK(c.runs == 4);
         CHECK(c.live == 1);
 
-        Task& alias = e;
+        TaskT& alias = e;
         e = std::move(alias);  // self-move leaves it intact
         CHECK(static_cast<bool>(e));
         e();
@@ -235,10 +238,32 @@ void empty_task() {
 
 }  // namespace
 
+// The 16-byte variant: a one-pointer callable inline, anything bigger on
+// the heap, through the same lifetime checks.
+void other_buffer_size() {
+    static_assert(sizeof(Task16) == 2 * sizeof(void*));
+    static_assert(Task16::stores_inline<SmallFn>);
+    static_assert(!Task16::stores_inline<BigFn>);
+    struct TwoPointers {
+        int* a;
+        int* b;
+        void operator()() { ++*a; }
+    };
+    static_assert(!Task16::stores_inline<TwoPointers>);
+    static_assert(Task::stores_inline<TwoPointers>);
+    lifetimes<SmallFn, Task16>();
+    lifetimes<BigFn, Task16>();
+    int runs = 0;
+    Task16 t{TwoPointers{&runs, nullptr}};
+    t();
+    CHECK(runs == 1);
+}
+
 int main() {
     storage_choice();
     lifetimes<SmallFn>();
     lifetimes<BigFn>();
+    other_buffer_size();
     state_kept_between_runs();
     move_only_callables();
     heap_only_kinds_run();

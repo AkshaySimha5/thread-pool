@@ -203,6 +203,16 @@ $env:BENCH_PIN = "same"
 Remove-Item Env:BENCH_PIN
 ```
 
+`benchmarks/layout_probe` (built with the benchmarks, Stage 13) runs the
+`post` loop for `StopCbPool` and `RingPool` with the pool placed at each
+8-byte offset within a cache line, pinned as `same` on Windows. It takes
+no arguments and prints one line per worker count, counter placement and
+offset:
+
+```powershell
+.\build\benchmarks\Release\layout_probe.exe
+```
+
 A pinned row shows `pin=same` or `pin=cross` in its label. A layout needs
 enough cores in the group (the 9900X has six per group, so `same` allows
 up to five workers); otherwise the benchmark is skipped with an error.
@@ -240,6 +250,7 @@ futures, and differ only in thread and wake-up machinery:
 | `bench::AnyCbPool` | as `StopCbPool` | as `StopCbPool`, but with `condition_variable_any` (only `BM_Throughput_Post`) |
 | `bench::AnyTokenPool` | as `StopCbPool` | `condition_variable_any::wait(lock, stop_token, pred)` and no `stop_callback` of its own, as `ThreadPool` before Stage 7 (`BM_Throughput_Post` and `BM_Throughput_Counter`) |
 | `bench::AnyTokenGuardPool` | as `StopCbPool` | as `AnyTokenPool`, but the stop-token `wait` is called only when the queue is empty (only `BM_Throughput_Post`) |
+| `bench::Small16Pool`, `Ring16Pool` | as `StopCbPool` | `StopCbPool` and `RingPool` with `bench::Task16`, a 16-byte `Task` (`detail::BasicTask<8>`, one-pointer buffer) (Stage 13) |
 | `bench::RingPool`, `HeapRingPool` | as `StopCbPool` | `StopCbPool` and `HeapTaskPool` with `bench::RingQueue` (`benchmarks/ring_queue.hpp`), a growable ring buffer, in place of `std::queue` (Stage 12) |
 | `bench::HeapTaskPool`, `HeapOutsidePool` | as `StopCbPool` | `StopCbPool` and `OutsidePool` with `bench::HeapTask`, the heap-only `Task` of Stages 1 to 9 (`benchmarks/heap_task.hpp`); `HeapTaskPool` also `BM_Throughput_Counter` |
 | `bench::OutsidePool`, `CheckPool`, `CallPool`, `ReplicaPool` | as `StopCbPool` | as `StopCbPool`; the submit path adds `ThreadPool`'s remaining differences one at a time: `Task` built before the lock, `stopping_` check, non-inlined push (`BENCH_NOINLINE`), and all three (`BM_Throughput_Post`; `ReplicaPool` also `BM_Throughput_Counter`, as the same-run reference for `ThreadPool` before Stage 9) |

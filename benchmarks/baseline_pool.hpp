@@ -560,6 +560,10 @@ using HeapOutsidePool = StepPool<true, false, false, HeapTask>;  // OutsidePool 
 // Stage 12: StopCbPool and HeapTaskPool with RingQueue in place of std::queue.
 using RingPool = StepPool<false, false, false, Task, RingQueue<Task>>;
 using HeapRingPool = StepPool<false, false, false, HeapTask, RingQueue<HeapTask>>;
+// Stage 13: a 16-byte small-buffer Task (one-pointer buffer), with each queue.
+using Task16 = thread_pool::detail::BasicTask<sizeof(void*)>;
+using Small16Pool = StepPool<false, false, false, Task16>;
+using Ring16Pool = StepPool<false, false, false, Task16, RingQueue<Task16>>;
 
 using AnyCbPool = AnyCvPool<false>;           // StopCbPool with condition_variable_any
 using AnyTokenPool = AnyCvPool<true>;         // ... + stop_token wait, ThreadPool's old mechanism

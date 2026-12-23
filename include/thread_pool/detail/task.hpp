@@ -32,8 +32,8 @@ namespace thread_pool::detail {
  *   only copies the pointer.
  *
  * How the type erasure works:
- *   Task itself is not a template, so a std::queue<Task> can hold tasks
- *   wrapping completely different callable types. For each concrete
+ *   Task's type does not depend on the callable, so a std::queue<Task>
+ *   can hold tasks wrapping completely different callable types. For each concrete
  *   callable type F the constructor picks a static table of three
  *   function pointers (invoke, relocate, destroy) written for F and for
  *   where F is stored (inline or heap). Calling through the table is the
@@ -45,10 +45,18 @@ namespace thread_pool::detail {
  * Cost: one indirect call per run; one heap allocation only for callables
  *   that do not fit (plus whatever the callable itself allocates, such as
  *   a packaged_task's shared state).
+ *
+ * The buffer size is a template parameter (since Stage 13) so that the
+ * benchmarks can measure other sizes; the library uses Task, the 24-byte
+ * buffer described above. The buffer must hold at least a pointer (the
+ * heap case).
  */
-class Task {
+template <std::size_t InlineSize>
+class BasicTask {
+    static_assert(InlineSize >= sizeof(void*), "the buffer must hold the heap pointer");
+
 public:
-    static constexpr std::size_t kInlineSize = 3 * sizeof(void*);
+    static constexpr std::size_t kInlineSize = InlineSize;
     static constexpr std::size_t kInlineAlign = alignof(void*);
 
     /// True if a callable of type F (after decay) is stored without a heap
@@ -59,18 +67,18 @@ public:
         alignof(std::decay_t<F>) <= kInlineAlign &&
         std::is_nothrow_move_constructible_v<std::decay_t<F>>;
 
-    Task() noexcept = default;  // empty: ops_ == nullptr
+    BasicTask() noexcept = default;  // empty: ops_ == nullptr
 
     // Constrained so that:
-    //  - Task(Task&) / Task(const Task&) never hijack the copy/move ctors
+    //  - BasicTask(BasicTask&) / BasicTask(const BasicTask&) never hijack the copy/move ctors
     //    (the decay check: a forwarding ctor would otherwise be a better
-    //    match for a non-const lvalue Task than the deleted copy ctor)
+    //    match for a non-const lvalue BasicTask than the deleted copy ctor)
     //  - only callables invocable as void() are accepted.
-    // explicit: no silent conversion of a lambda into a Task.
+    // explicit: no silent conversion of a lambda into a task.
     template <typename F>
-        requires(!std::same_as<std::decay_t<F>, Task> &&
+        requires(!std::same_as<std::decay_t<F>, BasicTask> &&
                  std::invocable<std::decay_t<F>&>)
-    explicit Task(F&& f) {
+    explicit BasicTask(F&& f) {
         using D = std::decay_t<F>;
         if constexpr (stores_inline<D>) {
             ::new (static_cast<void*>(buffer_)) D(std::forward<F>(f));
@@ -84,14 +92,14 @@ public:
         }
     }
 
-    Task(Task&& other) noexcept : ops_(other.ops_) {
+    BasicTask(BasicTask&& other) noexcept : ops_(other.ops_) {
         if (ops_ != nullptr) {
             ops_->relocate(other.buffer_, buffer_);
             other.ops_ = nullptr;
         }
     }
 
-    Task& operator=(Task&& other) noexcept {
+    BasicTask& operator=(BasicTask&& other) noexcept {
         if (this != &other) {
             reset();
             if (other.ops_ != nullptr) {
@@ -103,10 +111,10 @@ public:
         return *this;
     }
 
-    Task(const Task&) = delete;
-    Task& operator=(const Task&) = delete;
+    BasicTask(const BasicTask&) = delete;
+    BasicTask& operator=(const BasicTask&) = delete;
 
-    ~Task() { reset(); }
+    ~BasicTask() { reset(); }
 
     /// Invoke the stored callable. Precondition: *this is non-empty.
     void operator()() { ops_->invoke(buffer_); }
@@ -180,5 +188,9 @@ private:
     alignas(kInlineAlign) unsigned char buffer_[kInlineSize];
     const Ops* ops_ = nullptr;
 };
+
+/// The task type ThreadPool uses: a 24-byte buffer, 32 bytes in all on
+/// 64-bit targets.
+using Task = BasicTask<3 * sizeof(void*)>;
 
 }  // namespace thread_pool::detail

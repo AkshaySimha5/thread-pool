@@ -33,7 +33,11 @@ endif()
 add_executable(micro_bench micro_bench.cpp)
 target_link_libraries(micro_bench PRIVATE thread_pool benchmark::benchmark)
 
-set(_bench_targets micro_bench)
+# Stage 13: throughput by the pool's position within a cache line.
+add_executable(layout_probe layout_probe.cpp)
+target_link_libraries(layout_probe PRIVATE thread_pool)
+
+set(_bench_targets micro_bench layout_probe)
 
 # The baseline pools are only useful if they are correct.
 if (THREAD_POOL_BUILD_TESTS)
