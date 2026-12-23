@@ -77,6 +77,8 @@ benchmarks/
     pinning.hpp            optional thread pinning (BENCH_PIN, Windows)
     ring_queue.hpp         RingQueue, a growable ring buffer that never
                            frees, for the queue comparison of Stage 12
+    placement.hpp          builds each pool at a fixed position within a
+                           cache line (Stage 15)
     layout_probe.cpp       throughput by the pool's position within a
                            cache line (Stage 13)
 docs/build.md              build, test, sanitizer and benchmark commands
@@ -135,9 +137,10 @@ the option is ignored. Sanitizers therefore run on Linux in CI.
 A GitHub Actions workflow ([docs/ci.md](docs/ci.md)) builds and runs
 `ctest` (`task_test`, `thread_pool_test`, `post_terminate_test`,
 `baseline_pool_test`)
-on every push to `main`. Run #16 (commit `16a3ecf`, the first with
-`layout_probe` and the `BasicTask` template of Stage 13) passed all 11
-jobs. Earlier milestones: run #15 (commit `7261810`), `RingQueue` and
+on every push to `main`. Run #17 (commit `0a049f1`, the first with
+the fixed `ThreadPool` layout of Stage 14) passed all 11 jobs. Earlier
+milestones: run #16 (commit `16a3ecf`), `layout_probe` and the
+`BasicTask` template (Stage 13); run #15 (commit `7261810`), `RingQueue` and
 its test (Stage 12); run #14 (commit `2f696d1`), the benchmark thread pinning of
 Stage 11; run #12 (commit `2ad39ed`), the
 small-buffer `Task` of Stage 10 and `task_test`; run #10 (commit
@@ -370,8 +373,17 @@ against Skip isolates spinning. How to run: see
       (`stage14_levels_*`); `post` on GCC and Clang and `submit` on all
       three, 5 invocations each (`stage14_check_*`); 24 workers, not
       pinned, 3 invocations each (`stage14_w24_*`).
+  - **Stage 15, the queue at a fixed layout**: `StopCbPool`
+    (`std::deque`) against `RingPool` (`RingQueue`), both built by
+    `micro_bench` at a fixed position within a cache line
+    (`benchmarks/placement.hpp`, used for every pool from this stage on).
+    `post` and `submit` pinned `same` and `cross` at 1, 2 and 4 workers
+    and not pinned at 8 and 24; `post` after a burst of 1,000,000 queued
+    tasks (`BM_Throughput_Post_AfterBurst`), pinned `same`. Five
+    invocations per toolchain of 3 repetitions, randomly interleaved, one
+    process at a time.
 - Raw output of every stage is in [docs/results/](docs/results/), one set
-  of files per stage (`stage1_*` to `stage14_*`); the tables below were
+  of files per stage (`stage1_*` to `stage15_*`); the tables below were
   copied from those files.
 - **Runs that overlapped with another benchmark run.** The timestamps in
   the raw output show two benchmark processes running at the same time on
@@ -1128,6 +1140,34 @@ have cv < 5%, count of 5 in brackets, of 3 at 24 workers):
 | MSVC, `submit` | 0.92–1.05 (5) | 0.93–1.08 (4) | 0.96–1.14 (5) | 1.01–1.04 (3) |
 | MSVC, `post` | see above | see above | see above | 0.88–1.01 (3) |
 
+### Results: Stage 15, the queue at a fixed layout
+
+**Ring ÷ deque**, `RingPool` ÷ `StopCbPool`, small-buffer `Task` (range
+over the invocations where both rows have cv < 5%, count of 5 in
+brackets):
+
+| Benchmark | Layout | Workers | MSVC | GCC | Clang |
+|---|---|---|---|---|---|
+| `post` | same | 1 | – (0.91 to 1.07 ⚠) | 1.06–1.11 (4) | 0.94–1.03 (2) |
+| `post` | same | 2 | 1.06–1.09 (3) | 1.07–1.14 (2) | – (0.96 to 1.09 ⚠) |
+| `post` | same | 4 | 1.02–1.05 (4) | 1.08–1.18 (3) | 1.12 (1) |
+| `post` | cross | 1 | – (1.31 to 1.47 ⚠) | 0.85–1.06 (2) | 0.78–0.95 (4) |
+| `post` | cross | 2 | – (0.97 to 1.21 ⚠) | – (0.89 to 1.02 ⚠) | – (0.79 to 0.94 ⚠) |
+| `post` | cross | 4 | – (0.77 to 1.08 ⚠) | 1.01–1.02 (2) | 0.92–0.99 (3) |
+| `post` | not pinned | 8 | 1.11 (1) | – (0.99 to 2.12 ⚠) | – (0.90 to 1.71 ⚠) |
+| `post` | not pinned | 24 | 1.17–1.35 (4) | 0.99 (1) | – (0.71 to 1.19 ⚠) |
+| `submit` | same | 1 | 1.02–1.06 (5) | 0.99–1.04 (4) | 0.98–1.00 (3) |
+| `submit` | same | 2 | 1.01–1.04 (4) | 1.01–1.05 (2) | 0.96–1.04 (5) |
+| `submit` | same | 4 | 0.97–1.00 (5) | – (0.65 to 1.36 ⚠) | – (0.64 to 1.65 ⚠) |
+| `submit` | cross | 1 | – (1.08 to 1.31 ⚠) | 0.88–0.93 (4) | 0.82–0.84 (2) |
+| `submit` | cross | 2 | 0.95–1.04 (3) | 0.79 (1) | 0.94 (1) |
+| `submit` | cross | 4 | 0.98–1.06 (2) | – (0.78 to 1.02 ⚠) | – (0.86 to 1.05 ⚠) |
+| `submit` | not pinned | 8 | 1.02 (2) | – (0.93 to 1.93 ⚠) | 1.56 (1) |
+| `submit` | not pinned | 24 | 0.99–1.01 (2) | 1.02 (1) | – (0.92 to 1.65 ⚠) |
+| `post` after a burst | same | 1 | 0.94 (1) | 0.90–1.06 (3) | 0.99–1.04 (2) |
+| `post` after a burst | same | 2 | 1.02–1.08 (5) | 1.09 (1) | 1.06 (1) |
+| `post` after a burst | same | 4 | 0.97–1.04 (5) | 1.12 (1) | 1.09–1.18 (2) |
+
 ### Results: reproducibility of the key comparisons
 
 Futures, tasks per second, every stage side by side. Stage 1 rows had
@@ -1390,6 +1430,20 @@ cv under 5%.
   GCC at 1 worker, 0.93x to 1.22x). On MSVC within one group, mixed
   (0.80x to 1.13x, see the two `StopCbPool` levels); across groups at 1
   worker the ring is faster with both `Task` types (1.24x to 1.57x).
+  Stage 15 repeats this at a fixed layout and does not confirm all of it
+  (next item).
+- **Stage 15: `ThreadPool` keeps `std::deque`.** A ring buffer had to win
+  or tie on all three toolchains with both `post` and `submit`, and it
+  does not: with the workers on the other L3 group it is slower at 1
+  worker with `submit` on GCC (*reproduced*: 0.88x to 0.93x, 4 of 5
+  stable) and Clang (0.82x to 0.84x, 2 stable) and with `post` on Clang
+  (*reproduced*: 0.78x to 0.95x, 4 stable). Its gains are small and only
+  with `post`: within one group 1.02x to 1.09x on MSVC at 2 and 4 workers
+  and 1.06x to 1.18x on GCC (*reproduced*), and 1.17x to 1.35x on MSVC at
+  24 workers (*reproduced*). With `submit` within one group the two are
+  level where stable (0.96x to 1.06x). A burst of a million tasks did not
+  leave either queue visibly slower, but the ring then holds 32 MB until
+  the pool is destroyed.
 - **Stage 13: on MSVC the throughput level at 2 and 4 workers is set by
   where the pool sits relative to a cache line** (*reproduced*: 7
   processes, two probe builds, the same fast offsets in each). With the
@@ -1410,8 +1464,8 @@ cv under 5%.
   nothing. `submit` on MSVC did not change clearly. The cost: at 1 worker
   on GCC and Clang most ratios are slightly below 1 (0.91x to 1.01x for
   `post`, 0.93x to 1.00x for `submit`). The comparison pools keep their
-  old layout, so on MSVC `ThreadPool` ÷ `StopCbPool` now also contains
-  this effect.
+  own layout; since Stage 15 `micro_bench` builds them at an equally fast
+  position, so that pools are compared like for like.
 - **Stage 13: across groups, a smaller `Task` is faster on GCC and
   Clang** (*reproduced*: 16-byte ÷ 32-byte 1.16x to 1.26x at 4 workers
   with either queue, 1.12x to 1.24x at 1 worker with the deque, all 3
@@ -1546,6 +1600,11 @@ cv under 5%.
   it builds the `Task` before taking the lock" (Stage 7, one stable
   invocation): invocations 3 to 5 gave 0.84x to 0.98x, all stable.
   Withdrawn.
+- "A ring buffer is faster than `std::deque` on Clang" (Stage 12: 1.07x
+  to 1.14x within one group, 1.22x to 1.30x across groups at 1 worker):
+  Stage 15, at a fixed layout, gave 0.94x to 1.03x within one group at 1
+  worker, no stable row at 2, and 0.78x to 0.95x across groups at 1.
+  Withdrawn, except at 4 workers within one group (1.12x, 1 stable).
 
 ### Caveats
 
@@ -1602,11 +1661,6 @@ cv under 5%.
 
 ### Next experiments
 
-- Give the comparison pools the fixed layout of Stage 14 too, so that
-  comparisons between pools on MSVC no longer depend on their addresses.
-- With the layout fixed, decide whether `ThreadPool` should use
-  `RingQueue` (Stage 12: faster on GCC and Clang within one group;
-  MSVC comparisons there were mixed by the layout levels).
 - Whether `ThreadPool` should use a 16-byte `Task` (faster across
   groups on GCC and Clang, Stage 13). The cost: a `packaged_task` (16
   bytes in libstdc++, 24 in MSVC's library) no longer fits in an 8-byte
@@ -1668,6 +1722,8 @@ cv under 5%.
       workers not yet measured cleanly (Stage 10)
 - [x] Fix `ThreadPool`'s member layout: the slow level on MSVC at 2 and 4
       workers is gone (Stages 13 and 14)
+- [x] Ring-buffer queue for `ThreadPool`: measured, not adopted (Stages
+      12 and 15)
 - [ ] Per-worker deques with work stealing (Chase-Lev), benchmarked on
       recursive fork-join workloads
 - [ ] Latency percentiles (p50 / p99 / p999)

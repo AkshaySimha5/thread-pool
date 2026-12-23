@@ -179,6 +179,13 @@ Useful flags:
 | `--benchmark_enable_random_interleaving=true` | Interleave repetitions of different benchmarks, which can reduce drift between pools measured minutes apart. Rows then print in shuffled order, and with aggregates-only nothing prints until the whole run finishes, so let it complete |
 | `--benchmark_out=results.json --benchmark_out_format=json` | Save machine-readable results |
 
+### Placement
+
+Since Stage 15 every benchmark builds its pool at a fixed position within
+a cache line (`benchmarks/placement.hpp`), because on MSVC throughput
+depends on it (Stage 13). Results of earlier stages on MSVC were measured
+without this.
+
 ### Pinning
 
 `BM_Throughput_Counter` and `BM_Throughput_Post` can pin the submitting
@@ -231,6 +238,7 @@ work.
 |---|---|
 | `BM_Throughput_Counter` | Tasks/sec, completion tracked with an atomic counter; uses `submit` and discards each future. Also reports `submit_share` (and `notify_share`), as below |
 | `BM_Throughput_Post` | The same as `BM_Throughput_Counter`, but with `post` (no future at all). The two share one function, so the gap between them is the cost of the future |
+| `BM_Throughput_Post_AfterBurst` | `BM_Throughput_Post` after the queue has once held 1,000,000 tasks, for `StopCbPool` and `RingPool` (Stage 15) |
 | `BM_Throughput_Futures` | Tasks/sec, every future collected and waited on. Also reports `submit_share` (fraction of the time spent in the submit loop; near 1 means the submitting thread is the bottleneck) and, for `SkipNotifyPool` / `SpinPool`, `notify_share` (fraction of submits that called `notify_one()`) |
 | `BM_RoundTrip_Idle` | Submit one task to an idle (sleeping) pool and wait: wake-up latency |
 | `BM_Notify_NoWaiter<Cv>`, `<CvAny>` | One `notify_one()` with nobody waiting, on `condition_variable` / `condition_variable_any`; one thread |

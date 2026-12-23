@@ -20,6 +20,7 @@
 
 #include "baseline_pool.hpp"
 #include "pinning.hpp"
+#include "placement.hpp"
 #include "thread_pool/thread_pool.hpp"
 
 namespace {
@@ -44,7 +45,14 @@ void ThreadArgs(benchmark::internal::Benchmark* b) {
 // With BENCH_PIN=same or cross (Windows only, see pinning.hpp) the
 // submitting thread and the pool's workers are pinned to fixed cores for
 // the duration of the benchmark; the label then shows the layout.
-template <typename Pool, bool kPost>
+//
+// Since Stage 15 every benchmark builds its pool through Placed (see
+// placement.hpp), at a fixed position within a cache line.
+//
+// kBurst > 0 (BM_Throughput_Post_AfterBurst): before the timed part the
+// queue is filled once with kBurst tasks while the workers are blocked, then
+// drained. This shows whether a queue that has grown stays slower.
+template <typename Pool, bool kPost, int kBurst = 0>
 void throughput_counter(benchmark::State& state) {
     using clock = std::chrono::steady_clock;
     // Declared BEFORE the pool, so it outlives the workers: the last task may
@@ -53,7 +61,8 @@ void throughput_counter(benchmark::State& state) {
     const auto workers = static_cast<std::size_t>(state.range(0));
     const auto pin_mode = bench::pin::mode_from_env();
     const auto threads_before = bench::pin::thread_ids();
-    Pool pool(workers);
+    bench::Placed<Pool> placed(workers);
+    Pool& pool = placed.pool;
     // After the pool, so it is destroyed first: the submitting thread's own
     // affinity is restored before the next benchmark.
     bench::pin::Pinning pinning(pin_mode, threads_before, workers);
@@ -68,6 +77,21 @@ void throughput_counter(benchmark::State& state) {
     // post() wraps the task in a lambda of the same size; the 16-byte Task
     // of Stage 13 must store it inline, or it would measure a heap Task.
     static_assert(bench::Task16::stores_inline<decltype(task)>);
+    if constexpr (kBurst > 0) {
+        std::atomic<bool> open{false};
+        const int blocked = static_cast<int>(workers);
+        remaining.store(blocked + kBurst, std::memory_order_relaxed);
+        for (int i = 0; i < blocked; ++i) {
+            pool.post([&open, &task] {
+                open.wait(false);
+                task();
+            });
+        }
+        for (int i = 0; i < kBurst; ++i) pool.post(task);
+        open.store(true);
+        open.notify_all();
+        for (int v; (v = remaining.load(std::memory_order_acquire)) != 0;) remaining.wait(v);
+    }
     clock::duration submit_time{}, total_time{};
     for (auto _ : state) {
         remaining.store(kBatch, std::memory_order_relaxed);
@@ -104,6 +128,9 @@ void BM_Throughput_Counter(benchmark::State& state) { throughput_counter<Pool, f
 template <typename Pool>
 void BM_Throughput_Post(benchmark::State& state) { throughput_counter<Pool, true>(state); }
 
+template <typename Pool>
+void BM_Throughput_Post_AfterBurst(benchmark::State& state) { throughput_counter<Pool, true, 1'000'000>(state); }
+
 // Throughput, collecting and waiting on every future (what a typical user does).
 //
 // Extra counters (diagnostics, see README "Next experiments"):
@@ -115,7 +142,8 @@ void BM_Throughput_Post(benchmark::State& state) { throughput_counter<Pool, true
 template <typename Pool>
 void BM_Throughput_Futures(benchmark::State& state) {
     using clock = std::chrono::steady_clock;
-    Pool pool(static_cast<std::size_t>(state.range(0)));
+    bench::Placed<Pool> placed(static_cast<std::size_t>(state.range(0)));
+    Pool& pool = placed.pool;
     std::vector<std::future<void>> futs;
     futs.reserve(kBatch);
     clock::duration submit_time{}, total_time{};
@@ -147,7 +175,8 @@ void BM_Throughput_Futures(benchmark::State& state) {
 // it is the number most sensitive to the condition-variable implementation.
 template <typename Pool>
 void BM_RoundTrip_Idle(benchmark::State& state) {
-    Pool pool(static_cast<std::size_t>(state.range(0)));
+    bench::Placed<Pool> placed(static_cast<std::size_t>(state.range(0)));
+    Pool& pool = placed.pool;
     for (auto _ : state) pool.submit([] {}).get();
 }
 
@@ -274,5 +303,9 @@ BENCHMARK_TEMPLATE(BM_Throughput_Post, HeapRingPool)->Apply(ThreadArgs)->UseReal
 BENCHMARK_TEMPLATE(BM_Throughput_Post, Small16Pool)->Apply(ThreadArgs)->UseRealTime();
 BENCHMARK_TEMPLATE(BM_Throughput_Post, Ring16Pool)->Apply(ThreadArgs)->UseRealTime();
 BENCHMARK_TEMPLATE(BM_Throughput_Counter, HeapTaskPool)->Apply(ThreadArgs)->UseRealTime();
+// Stage 15: the ring queue for submit, and both queues after a large burst.
+BENCHMARK_TEMPLATE(BM_Throughput_Counter, RingPool)->Apply(ThreadArgs)->UseRealTime();
+BENCHMARK_TEMPLATE(BM_Throughput_Post_AfterBurst, StopCbPool)->Apply(ThreadArgs)->UseRealTime();
+BENCHMARK_TEMPLATE(BM_Throughput_Post_AfterBurst, RingPool)->Apply(ThreadArgs)->UseRealTime();
 
 BENCHMARK_MAIN();
