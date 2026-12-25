@@ -3,6 +3,10 @@
 #include <chrono>
 #include <stdexcept>
 
+#if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
+#include <intrin.h>
+#endif
+
 namespace thread_pool {
 
 namespace {
@@ -10,6 +14,21 @@ namespace {
 // After this many tasks a worker looks at the shared queue before its own,
 // so that tasks which keep creating tasks cannot hold it up forever.
 constexpr unsigned kSharedFirstEvery = 64;
+
+// How often a worker in wait() looks for a task or its result, in vain,
+// before it sleeps. Falling asleep and being woken costs far more than a
+// small task (docs/findings.md, Stage 22).
+// 2000 rounds take 0.1 to 0.2 ms. Pausing, not yielding: on a busy machine a
+// thread that yields may wait a whole time slice for its next turn.
+constexpr int kRoundsBeforeSleep = 2000;
+
+inline void cpu_relax() noexcept {
+#if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
+    _mm_pause();
+#elif defined(__x86_64__) || defined(__i386__)
+    __builtin_ia32_pause();
+#endif
+}
 
 /// Append all of `batch`, or none of it. Precondition: the queue is locked.
 void append(std::deque<detail::Task>& queue, std::vector<detail::Task>& batch) {
@@ -126,13 +145,13 @@ bool WorkStealingPool::take_shared(Local& own, detail::Task& task) {
     bool taken = false;
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        waiters = waiting_ != 0;
+        waiters = waiting_ + outside_waiting_ != 0;
         if (!shared_.empty()) {
             pop_shared(task);
             taken = true;
         }
     }
-    if (waiters) condition_.notify_all();
+    if (waiters) notify_waiters();
     return taken;
 }
 
@@ -169,15 +188,43 @@ void WorkStealingPool::announce_results(Local& own) {
 
 void WorkStealingPool::wake_waiters() {
     { std::lock_guard<std::mutex> lock(mutex_); }
-    // All of them: only the one concerned knows whose future is ready.
-    condition_.notify_all();
+    notify_waiters();
 }
 
-void WorkStealingPool::help_until(bool (*ready)(const void*), const void* future) {
+// All of them: only the one concerned knows whose result is ready.
+void WorkStealingPool::notify_waiters() noexcept {
+    condition_.notify_all();
+    outside_condition_.notify_all();
+}
+
+void WorkStealingPool::raise_waiters() {
+    for (std::size_t i = 0; i < count_; ++i) {
+        std::lock_guard<std::mutex> lock(local_[i].mutex);
+        local_[i].waiters.fetch_add(1, std::memory_order_acq_rel);
+    }
+}
+
+void WorkStealingPool::lower_waiters() noexcept {
+    for (std::size_t i = 0; i < count_; ++i) {
+        local_[i].waiters.fetch_sub(1, std::memory_order_relaxed);
+    }
+}
+
+void WorkStealingPool::sleep_until(bool (*ready)(const void*), const void* what) {
+    std::unique_lock<std::mutex> lock(mutex_);
+    ++outside_waiting_;
+    raise_waiters();
+    outside_condition_.wait(lock, [&] { return ready(what); });
+    lower_waiters();
+    --outside_waiting_;
+}
+
+void WorkStealingPool::help_until(bool (*ready)(const void*), const void* what) {
     // Only for futures that no worker of this pool makes ready.
     constexpr auto kRecheck = std::chrono::milliseconds(10);
     Local& own = *current().local;
-    while (!ready(future)) {
+    int rounds = 0;  // in vain, since the last task
+    while (!ready(what)) {
         detail::Task task;
         // The own queue first: it most likely holds the task waited for, and
         // running that nests no deeper than a plain recursive call. The
@@ -188,21 +235,22 @@ void WorkStealingPool::help_until(bool (*ready)(const void*), const void* future
             found = steal(own, task) || take_shared(own, task);
         }
         if (found) {
+            rounds = 0;
             task();
+            continue;
+        }
+        if (rounds < kRoundsBeforeSleep) {
+            ++rounds;
+            cpu_relax();
             continue;
         }
         std::unique_lock<std::mutex> lock(mutex_);
         sleepers_.fetch_add(1, std::memory_order_seq_cst);
         ++waiting_;
-        for (std::size_t i = 0; i < count_; ++i) {
-            std::lock_guard<std::mutex> local_lock(local_[i].mutex);
-            local_[i].waiters.fetch_add(1, std::memory_order_acq_rel);
-        }
+        raise_waiters();
         const auto work = [&] { return !shared_.empty() || local_work(); };
-        condition_.wait_for(lock, kRecheck, [&] { return ready(future) || work(); });
-        for (std::size_t i = 0; i < count_; ++i) {
-            local_[i].waiters.fetch_sub(1, std::memory_order_relaxed);
-        }
+        condition_.wait_for(lock, kRecheck, [&] { return ready(what) || work(); });
+        lower_waiters();
         --waiting_;
         sleepers_.fetch_sub(1, std::memory_order_seq_cst);
         // This worker may have received the notify for a new task, but goes

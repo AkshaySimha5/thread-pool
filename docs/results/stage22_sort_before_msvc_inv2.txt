@@ -1,0 +1,31 @@
+2026-12-25T19:16:06+05:30
+Running C:\Users\Akshay\AppData\Local\Temp\claude\s\773066574759\scratchpad\v0\m\benchmarks\Release\library_bench.exe
+Run on (24 X 4392 MHz CPU s)
+CPU Caches:
+  L1 Data 48 KiB (x12)
+  L1 Instruction 32 KiB (x12)
+  L2 Unified 1024 KiB (x12)
+  L3 Unified 32768 KiB (x2)
+-------------------------------------------------------------------------------------------------------------
+Benchmark                                                   Time             CPU   Iterations UserCounters...
+-------------------------------------------------------------------------------------------------------------
+BM_Sort<OursStealing>/16777216/24/real_time_mean          159 ms        0.000 ms            5 items_per_second=105.342M/s
+BM_Sort<OursStealing>/16777216/24/real_time_median        159 ms        0.000 ms            5 items_per_second=105.276M/s
+BM_Sort<OursStealing>/16777216/24/real_time_stddev       2.92 ms        0.000 ms            5 items_per_second=1.92877M/s
+BM_Sort<OursStealing>/16777216/24/real_time_cv           1.83 %          0.00 %             5 items_per_second=1.83%
+BM_Sort<OursStealing>/16777216/4/real_time_mean           325 ms        0.000 ms            5 items_per_second=51.6815M/s
+BM_Sort<OursStealing>/16777216/4/real_time_median         320 ms        0.000 ms            5 items_per_second=52.3855M/s
+BM_Sort<OursStealing>/16777216/4/real_time_stddev        12.4 ms        0.000 ms            5 items_per_second=1.91943M/s
+BM_Sort<OursStealing>/16777216/4/real_time_cv            3.82 %          0.00 %             5 items_per_second=3.71%
+BM_Sort<OursStealing>/1048576/4/real_time_mean           16.8 ms        0.000 ms            5 items_per_second=62.6449M/s
+BM_Sort<OursStealing>/1048576/4/real_time_median         16.5 ms        0.000 ms            5 items_per_second=63.6507M/s
+BM_Sort<OursStealing>/1048576/4/real_time_stddev        0.914 ms        0.000 ms            5 items_per_second=3.19397M/s
+BM_Sort<OursStealing>/1048576/4/real_time_cv             5.45 %          0.00 %             5 items_per_second=5.10%
+BM_Sort<OursStealing>/1048576/12/real_time_mean          10.0 ms        0.000 ms            5 items_per_second=104.585M/s
+BM_Sort<OursStealing>/1048576/12/real_time_median        9.94 ms        0.000 ms            5 items_per_second=105.527M/s
+BM_Sort<OursStealing>/1048576/12/real_time_stddev       0.343 ms        0.000 ms            5 items_per_second=3.46985M/s
+BM_Sort<OursStealing>/1048576/12/real_time_cv            3.42 %          0.00 %             5 items_per_second=3.32%
+BM_Sort<OursStealing>/1048576/24/real_time_mean          8.36 ms        0.391 ms            5 items_per_second=125.481M/s
+BM_Sort<OursStealing>/1048576/24/real_time_median        8.34 ms        0.000 ms            5 items_per_second=125.679M/s
+BM_Sort<OursStealing>/1048576/24/real_time_stddev       0.119 ms        0.873 ms            5 items_per_second=1.78958M/s
+BM_Sort<OursStealing>/1048576/24/real_time_cv            1.43 %        223.61 %             5 items_per_second=1.43%

@@ -4,7 +4,8 @@ Reads raw results (console text logs saved with --benchmark_report_aggregates_on
 or JSON written with --benchmark_out=<file> --benchmark_out_format=json) and
 writes one SVG per metric. Every invocation is drawn as its own line, never
 averaged with the others, so run-to-run spread stays visible. Points whose
-coefficient of variation is >= 5% are drawn hollow (the README's ⚠ rule).
+coefficient of variation is >= 5% are drawn hollow (the ⚠ rule of
+docs/benchmark-setup.md).
 
 Usage (from the repo root, with the venv active):
     python tools/plot_bench.py --out docs/figures "docs/results/stage3_*.txt"
@@ -461,6 +462,7 @@ def plot_sort(paths: list[Path], out: Path) -> bool:
 
 LIBRARIES = {"Ours": ("ThreadPool", COLOR["ThreadPool"], "-"),
              "OursStealing": ("WorkStealingPool", STEAL_COLOR, "-"),
+             "OursGroup": ("TaskGroup", "#14532d", "-"),
              "Bs": ("BS::thread_pool", "#f47230", "-"),
              "Asio": ("Asio", "#ee7fac", "-"),
              "AsioDefer": ("Asio, defer", "#ee7fac", "--"),
@@ -473,12 +475,13 @@ LIBRARY_BENCH = {"BM_Outside": "tasks from outside", "BM_TreePost": "tree, nobod
 
 def plot_libraries(paths: list[Path], out: Path) -> bool:
     """library_bench throughput by workers; one line per library and invocation."""
-    results = {b: load(paths, b) for b in LIBRARY_BENCH}
-    if not all(results.values()):
+    results = {b: r for b in LIBRARY_BENCH if (r := load(paths, b))}
+    if not results:
         return False
     workers = [1, 2, 4]
     fig, axes = plt.subplots(len(results), len(TOOLCHAINS), sharex=True, sharey="row",
-                             figsize=(4.2 * len(TOOLCHAINS), 9.4), squeeze=False)
+                             figsize=(4.2 * len(TOOLCHAINS), 0.4 + 3 * len(results)), squeeze=False)
+    shown = {lib for r in results.values() for tc in r.values() for run in tc.values() for lib in run}
     for row, (bench, result) in zip(axes, results.items()):
         for ax, tc in zip(row, TOOLCHAINS):
             for run in result[tc].values():
@@ -500,13 +503,13 @@ def plot_libraries(paths: list[Path], out: Path) -> bool:
     for ax in axes[-1]:
         ax.set_xlabel("Workers", color=TEXT_2, fontsize=9)
     handles = [plt.Line2D([], [], color=c, linewidth=2, linestyle=s, label=n)
-               for n, c, s in LIBRARIES.values()]
+               for lib, (n, c, s) in LIBRARIES.items() if lib in shown]
     handles.append(plt.Line2D([], [], linestyle="", marker="o", markersize=6,
                               markerfacecolor="white", markeredgecolor=TEXT_2,
                               markeredgewidth=1.5, label="cv ≥ 5%"))
     fig.legend(handles=handles, loc="upper center", ncol=len(handles), frameon=False,
                fontsize=9, labelcolor=TEXT, bbox_to_anchor=(0.5, 1.0))
-    fig.tight_layout(rect=(0, 0, 1, 0.965))
+    fig.tight_layout(rect=(0, 0, 1, 1 - 0.329 / fig.get_figheight()))
     fig.patch.set_facecolor("white")
     fmt = out.suffix.lstrip(".")
     fig.savefig(out, format=fmt, dpi=110,

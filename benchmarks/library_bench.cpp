@@ -84,6 +84,18 @@ struct OursStealing {
     thread_pool::WorkStealingPool pool;
 };
 
+// The same with a TaskGroup instead of submit() and wait() (Stage 22).
+struct OursGroup : OursStealing {
+    using OursStealing::OursStealing;
+    template <typename F, typename G>
+    void fork(F as_task, G here) {
+        thread_pool::TaskGroup group(pool);
+        group.run(std::move(as_task));
+        here();
+        group.wait();
+    }
+};
+
 struct Bs {
     explicit Bs(std::size_t workers) : pool(workers) {}
     template <typename F> void post(F f) { pool.detach_task(std::move(f)); }
@@ -392,10 +404,12 @@ BENCHMARK_TEMPLATE(BM_TreePost, Taskflow)->Apply(Workers);
 BENCHMARK_TEMPLATE(BM_TreePost, Tbb)->Apply(Workers);
 
 BENCHMARK_TEMPLATE(BM_TreeWait, OursStealing)->Apply(Workers);
+BENCHMARK_TEMPLATE(BM_TreeWait, OursGroup)->Apply(Workers);
 BENCHMARK_TEMPLATE(BM_TreeWait, Taskflow)->Apply(Workers);
 BENCHMARK_TEMPLATE(BM_TreeWait, Tbb)->Apply(Workers);
 
 BENCHMARK_TEMPLATE(BM_Sort, OursStealing)->Apply(SortArgs);
+BENCHMARK_TEMPLATE(BM_Sort, OursGroup)->Apply(SortArgs);
 BENCHMARK_TEMPLATE(BM_Sort, Taskflow)->Apply(SortArgs);
 BENCHMARK_TEMPLATE(BM_Sort, Tbb)->Apply(SortArgs);
 

@@ -1,0 +1,23 @@
+2026-12-25T19:28:25+05:30
+Running C:\Users\Akshay\AppData\Local\Temp\claude\s\773066574759\scratchpad\v0\m\benchmarks\Release\library_bench.exe
+Run on (24 X 4392 MHz CPU s)
+CPU Caches:
+  L1 Data 48 KiB (x12)
+  L1 Instruction 32 KiB (x12)
+  L2 Unified 1024 KiB (x12)
+  L3 Unified 32768 KiB (x2)
+-------------------------------------------------------------------------------------------------------
+Benchmark                                             Time             CPU   Iterations UserCounters...
+-------------------------------------------------------------------------------------------------------
+BM_TreeWait<OursStealing>/4/real_time_mean      1029478 ns        0.000 ns            5 items_per_second=15.9139M/s pin=same
+BM_TreeWait<OursStealing>/4/real_time_median    1029623 ns        0.000 ns            5 items_per_second=15.9117M/s pin=same
+BM_TreeWait<OursStealing>/4/real_time_stddev       1742 ns        0.000 ns            5 items_per_second=26.9474k/s pin=same
+BM_TreeWait<OursStealing>/4/real_time_cv           0.17 %          0.00 %             5 items_per_second=0.17% pin=same
+BM_TreeWait<OursStealing>/2/real_time_mean      1966211 ns        0.000 ns            5 items_per_second=8.33231M/s pin=same
+BM_TreeWait<OursStealing>/2/real_time_median    1966091 ns        0.000 ns            5 items_per_second=8.33278M/s pin=same
+BM_TreeWait<OursStealing>/2/real_time_stddev       4900 ns        0.000 ns            5 items_per_second=20.7868k/s pin=same
+BM_TreeWait<OursStealing>/2/real_time_cv           0.25 %          0.00 %             5 items_per_second=0.25% pin=same
+BM_TreeWait<OursStealing>/1/real_time_mean      3887596 ns        0.000 ns            5 items_per_second=4.21419M/s pin=same
+BM_TreeWait<OursStealing>/1/real_time_median    3884811 ns        0.000 ns            5 items_per_second=4.21719M/s pin=same
+BM_TreeWait<OursStealing>/1/real_time_stddev       8636 ns        0.000 ns            5 items_per_second=9.34462k/s pin=same
+BM_TreeWait<OursStealing>/1/real_time_cv           0.22 %          0.00 %             5 items_per_second=0.22% pin=same

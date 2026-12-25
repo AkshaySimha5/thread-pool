@@ -30,6 +30,7 @@
         }                                                                  \
     } while (0)
 
+using thread_pool::TaskGroup;
 using thread_pool::WorkStealingPool;
 
 namespace {
@@ -207,29 +208,6 @@ void waiting_tasks_do_not_deadlock() {
     }
 }
 
-// The child runs on another worker and finishes around the time the parent
-// goes to sleep in wait().
-void wait_wakes_when_the_result_is_ready() {
-    constexpr int kRounds = 20000;
-    std::vector<std::atomic<int>> started(kRounds);
-    WorkStealingPool pool(2);
-    for (int i = 0; i < kRounds; ++i) {
-        std::atomic<int>& s = started[static_cast<std::size_t>(i)];
-        const int spin = i % 200;
-        CHECK(pool.submit([&pool, &s, i, spin] {
-                      auto child = pool.submit([&s, i, spin] {
-                          s = 1;
-                          s.notify_one();
-                          for (int k = 0; k < spin * 20; ++k) std::atomic_signal_fence(std::memory_order_seq_cst);
-                          return i;
-                      });
-                      s.wait(0);  // stolen: the parent has nothing left to run
-                      pool.wait(child);
-                      return child.get();
-                  }).get() == i);
-    }
-}
-
 // The wake-up for a new task may reach a worker that is sleeping in wait()
 // and whose result has just arrived. It goes on with its own task, so it has
 // to pass the wake-up on, or the new task stays queued beside a sleeper. Here
@@ -274,6 +252,28 @@ void spin_for(std::chrono::microseconds d) {
 double median_ms(std::vector<Clock::duration> v) {
     std::nth_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2), v.end());
     return std::chrono::duration<double, std::milli>(v[v.size() / 2]).count();
+}
+
+// The child runs on another worker and finishes around the time the parent
+// goes to sleep in wait(), which it does after searching for about 0.1 ms.
+void wait_wakes_when_the_result_is_ready() {
+    constexpr int kRounds = 4000;
+    std::deque<std::atomic<int>> flags;  // before the pool
+    WorkStealingPool pool(2);
+    for (int i = 0; i < kRounds; ++i) {
+        std::atomic<int>& s = flags.emplace_back(0);
+        CHECK(pool.submit([&pool, &s, i] {
+                      auto child = pool.submit([&s, i] {
+                          s = 1;
+                          s.notify_one();
+                          spin_for(std::chrono::microseconds(i % 400));
+                          return i;
+                      });
+                      s.wait(0);  // stolen: the parent has nothing left to run
+                      pool.wait(child);
+                      return child.get();
+                  }).get() == i);
+    }
 }
 
 // wait() looks again every 10 ms by itself, which would hide a missing
@@ -486,9 +486,240 @@ void shutdown_while_waiting() {
     }
 }
 
+int group_fib(WorkStealingPool& pool, int n) {
+    if (n < 2) return n;
+    int a = 0;
+    TaskGroup group(pool);
+    group.run([&pool, &a, n] { a = group_fib(pool, n - 1); });
+    const int b = group_fib(pool, n - 2);
+    group.wait();
+    return a + b;
+}
+
+void groups_do_not_deadlock() {
+    for (const std::size_t workers : {std::size_t{1}, std::size_t{2}, std::size_t{4}, std::size_t{8}}) {
+        WorkStealingPool pool(workers);
+        for (int round = 0; round < 20; ++round) {
+            CHECK(pool.submit([&pool] { return group_fib(pool, 18); }).get() == 2584);
+        }
+        CHECK(group_fib(pool, 14) == 377);  // the first group from outside
+    }
+}
+
+// The waiting thread is not a worker. It has no regular second look, so a
+// missed wake-up hangs. The tasks end around the time it falls asleep, or
+// long after.
+void groups_from_outside() {
+    WorkStealingPool pool(3);
+    WorkStealingPool other(1);
+    int done = 0;  // not atomic: wait() must also make the writes visible
+    for (int i = 0; i < 20000; ++i) {
+        TaskGroup group(pool);
+        group.run([&done, i] {
+            if (i % 100 == 0) spin_for(std::chrono::microseconds(i % 1000));
+            ++done;
+        });
+        group.wait();
+        CHECK(done == i + 1);
+    }
+    // Two threads wait at the same time, each for its own group; one of them
+    // is a worker of another pool.
+    const auto wait_often = [&pool] {
+        std::atomic<int> count{0};
+        for (int i = 0; i < 2000; ++i) {
+            TaskGroup group(pool);
+            for (int k = 0; k < 4; ++k) group.run([&count] { ++count; });
+            group.wait();
+            CHECK(count == 4 * (i + 1));
+        }
+    };
+    auto there = other.submit(wait_often);
+    wait_often();
+    there.get();
+}
+
+// Work that arrives while threads from outside sleep in wait() must wake a
+// worker, not one of them. Four such threads and one idle worker, so that a
+// wake-up sent to the wrong place most likely misses the worker.
+void outside_waiters_take_no_wake_ups() {
+    constexpr int kWaiting = 4;
+    std::deque<std::atomic<int>> flags;  // before the pool
+    WorkStealingPool pool(kWaiting + 1);
+    for (int i = 0; i < 50; ++i) {
+        std::atomic<int>& go = flags.emplace_back(0);
+        std::vector<std::thread> threads;
+        for (int k = 0; k < kWaiting; ++k) {
+            threads.emplace_back([&pool, &go] {
+                TaskGroup group(pool);
+                group.run([&go] { go.wait(0); });  // blocks a worker
+                group.wait();
+            });
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        pool.post([&go] {
+            go = 1;
+            go.notify_all();
+        });
+        for (auto& t : threads) t.join();
+    }
+}
+
+// The worker must announce the group's end before it goes on with a long task
+// from the shared queue.
+void an_outside_waiter_is_told_at_once() {
+    std::vector<Clock::duration> delays;
+    WorkStealingPool pool(1);
+    for (int i = 0; i < 41; ++i) {
+        Clock::time_point end;
+        TaskGroup group(pool);
+        group.run([&end] {
+            spin_for(std::chrono::microseconds(1000));
+            end = Clock::now();
+        });
+        pool.post([] { spin_for(std::chrono::microseconds(8000)); });
+        group.wait();
+        delays.push_back(Clock::now() - end);
+    }
+    const double ms = median_ms(delays);
+    if (ms >= 4) std::cerr << "told after " << ms << " ms\n";
+    CHECK(ms < 4);
+}
+
+void group_exceptions() {
+    WorkStealingPool pool(2);
+    const auto check = [&pool] {
+        std::atomic<int> ran{0};
+        TaskGroup group(pool);
+        for (int round = 0; round < 2; ++round) {  // usable again after wait()
+            for (int i = 0; i < 10; ++i) {
+                group.run([&ran, i] {
+                    ++ran;
+                    if (i % 2 == 1) throw std::runtime_error("boom");
+                });
+            }
+            bool caught = false;
+            try {
+                group.wait();
+            } catch (const std::runtime_error&) {
+                caught = true;
+            }
+            CHECK(caught);
+            CHECK(ran == 10 * (round + 1));
+            group.wait();  // reported once
+        }
+        // The destructor waits when an exception skips wait(), and drops the
+        // task's own exception.
+        std::atomic<bool> finished{false};
+        try {
+            TaskGroup skipped(pool);
+            skipped.run([&finished] {
+                spin_for(std::chrono::microseconds(500));
+                finished = true;
+                throw std::logic_error("dropped");
+            });
+            throw std::runtime_error("own half failed");
+        } catch (const std::runtime_error&) {
+            CHECK(finished);
+        }
+    };
+    check();
+    pool.submit(check).get();
+}
+
+void group_callables() {
+    WorkStealingPool pool(2);
+    const auto check = [&pool] {
+        for (int i = 0; i < 2000; ++i) {
+            // Destroyed before wait() returns. `held` is const, so the
+            // lambda's copy of it cannot be moved, only copied.
+            const auto held = std::make_shared<int>(i);
+            auto moved = std::make_unique<int>(i);
+            std::atomic<int> sum{0};
+            TaskGroup group(pool);
+            group.run([held, &sum] { sum += *held; });
+            group.run([m = std::move(moved), &sum] { sum += *m; });  // move-only
+            group.wait();
+            CHECK(sum == 2 * i);
+            CHECK(held.use_count() == 1);
+        }
+        // The same for a callable that takes long to destroy.
+        struct Slow {
+            explicit Slow(std::atomic<int>& a) : alive(&a) { ++a; }
+            Slow(const Slow& other) : alive(other.alive) { ++*alive; }
+            Slow& operator=(const Slow&) = delete;
+            ~Slow() {
+                spin_for(std::chrono::microseconds(200));
+                --*alive;
+            }
+            void operator()() const {}
+            std::atomic<int>* alive;
+        };
+        for (int i = 0; i < 20; ++i) {
+            std::atomic<int> alive{0};
+            TaskGroup slow(pool);
+            slow.run(Slow(alive));
+            slow.wait();
+            CHECK(alive == 0);
+        }
+        // Tasks add to the group they belong to.
+        std::atomic<int> count{0};
+        TaskGroup group(pool);
+        for (int i = 0; i < 50; ++i) {
+            group.run([&group, &count] {
+                for (int k = 0; k < 20; ++k) group.run([&count] { ++count; });
+            });
+        }
+        group.wait();
+        CHECK(count == 1000);
+    };
+    check();
+    pool.submit(check).get();
+}
+
+void group_after_shutdown() {
+    WorkStealingPool pool(1);
+    TaskGroup group(pool);
+    pool.shutdown();
+    bool threw = false;
+    try {
+        group.run([] {});
+    } catch (const std::runtime_error&) {
+        threw = true;
+    }
+    CHECK(threw);
+    group.wait();  // nothing was queued
+}
+
+// Shutdown begins while a thread waits for a group whose tasks create more.
+void shutdown_while_a_group_waits() {
+    for (int round = 0; round < 200; ++round) {
+        int result = 0;
+        WorkStealingPool pool(4);
+        TaskGroup group(pool);
+        group.run([&] {
+            if (round % 4 == 0) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            result = group_fib(pool, 8);
+        });
+        std::thread waiter([&] {
+            group.wait();
+            CHECK(result == 21);
+        });
+        pool.shutdown();
+        waiter.join();
+    }
+}
+
 }  // namespace
 
 int main() {
+    groups_do_not_deadlock();
+    groups_from_outside();
+    outside_waiters_take_no_wake_ups();
+    an_outside_waiter_is_told_at_once();
+    group_exceptions();
+    group_callables();
+    group_after_shutdown();
+    shutdown_while_a_group_waits();
     waiting_tasks_do_not_deadlock();
     wait_wakes_when_the_result_is_ready();
     a_wake_up_is_passed_on();

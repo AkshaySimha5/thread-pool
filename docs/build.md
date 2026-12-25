@@ -9,6 +9,28 @@ out rather than switching.
 
 Run all commands from the project root (where `CMakeLists.txt` lives).
 
+## Verified environment
+
+The toolchains and all benchmark results are from one machine:
+Windows 11, AMD Ryzen 9 9900X. Linux builds and sanitizer runs happen only
+on GitHub Actions (see [ci.md](ci.md)). macOS has not been
+tried.
+
+| Toolchain | Tests | Benchmarks |
+|---|---|---|
+| MSVC 19.51 (Visual Studio 2026 Build Tools) | pass | run |
+| MinGW-w64 GCC 14.2.0 | pass | run |
+| Clang 19.1.7 (installed alongside GCC in the same MinGW directory, using libstdc++) | pass | run |
+
+Clang needs `-femulated-tls` to link anything that uses `std::future`;
+CMake adds it automatically (see
+[below](#known-cross-toolchain-differences-not-bugs)).
+The CMake option for sanitizer builds (`-DTHREAD_POOL_SANITIZE=...`) exists
+but cannot be used on this machine: with these MinGW-w64 toolchains, GCC
+fails to link `thread`, `address` and `undefined`, and Clang rejects
+`thread` and fails to link `address` (only `undefined` links). With MSVC
+the option is ignored. Sanitizers therefore run on Linux in CI.
+
 ## Requirements
 
 - CMake >= 3.20
@@ -68,7 +90,7 @@ Tests are built by default (`-DTHREAD_POOL_BUILD_TESTS=OFF` to skip).
 | `post_batch_test` | `ThreadPool::post_batch`: every task runs (batches of 0 to 1000), copies from an lvalue range or a view and moves from an rvalue container, each batch stays together with several producers, one call wakes enough sleeping workers, the range may use the pool, and nothing is queued after shutdown, when a copy throws, or when any single allocation fails (the test replaces `operator new`; this last check is skipped with Clang's ThreadSanitizer, whose runtime defines `operator new` itself). ctest timeout 120 s | always (unless tests are off) |
 | `post_terminate_test`, `post_batch_terminate_test` | `ThreadPool::post` and `post_batch` (the same program, run with the argument `batch`): an exception escaping a posted task calls `std::terminate`. Runs in its own process; the test's terminate handler exits with 0, so reaching the end of `main` (after 10 s) is the failure | always (unless tests are off) |
 | `stealing_thread_pool_test`, `stealing_post_batch_test`, `stealing_post_terminate_test`, `stealing_post_batch_terminate_test` | The same programs built for `WorkStealingPool` (CMake defines `TEST_POOL`): everything both pools promise | always (unless tests are off) |
-| `work_stealing_pool_test` | What `WorkStealingPool` does differently: trees of tasks that submit tasks, a task that needs another worker to steal from it, batches posted by a task, shutdown while tasks still create tasks (outside calls throw, all workers stay until the end), no starvation of tasks from outside, two pools using each other, and `wait()`: recursive tasks that would deadlock with a blocking wait (1 to 8 workers), how fast a waiting worker is woken by its result or by new work, shutdown during a wait, exceptions and futures from elsewhere. Most lost wake-ups hang; `wait()` looks again every 10 ms by itself, so those tests measure the delay (median of 41 rounds below 4 ms). ctest timeout 300 s | always (unless tests are off) |
+| `work_stealing_pool_test` | What `WorkStealingPool` does differently: trees of tasks that submit tasks, a task that needs another worker to steal from it, batches posted by a task, shutdown while tasks still create tasks (outside calls throw, all workers stay until the end), no starvation of tasks from outside, two pools using each other, and `wait()`: recursive tasks that would deadlock with a blocking wait (1 to 8 workers), how fast a waiting worker is woken by its result or by new work, shutdown during a wait, exceptions and futures from elsewhere, and `TaskGroup`: recursion, waiting from threads outside the pool, exceptions, callables destroyed before `wait()` returns, tasks that add to their group, shutdown during a wait. Most lost wake-ups hang; `wait()` looks again every 10 ms by itself, so those tests measure the delay (median of 41 rounds below 4 ms). ctest timeout 300 s | always (unless tests are off) |
 | `baseline_pool_test` | Every benchmark comparison pool (`CvPool`, `StopCbPool`, `SkipNotifyPool`, `SpinPool`, the `AnyCvPool` variants of Stages 5 and 6 and the `StepPool` variants of Stage 8, `StealPool`): results, drain on destruction, repeated immediate construct/destroy, 5000 submit-and-wait round trips, and bursts with pauses (a lost wakeup or a skipped needed notify hangs; ctest enforces a 120 s timeout). For `StealPool` also trees of tasks that post tasks, and a task that can only finish once another worker has stolen from it | only with `-DTHREAD_POOL_BUILD_BENCHMARKS=ON` |
 
 ```powershell
@@ -251,7 +273,8 @@ cmake --build build --config Release --target library_bench -j
 ```
 
 It takes the same options as `micro_bench` and honours `BENCH_PIN` (up to
-5 workers with `same`, 6 with `cross`). To check that oneTBB uses its own
+5 workers with `same`, 6 with `cross`). `OursGroup` is `WorkStealingPool`
+with a `TaskGroup` instead of futures (Stage 22). To check that oneTBB uses its own
 allocator, set the environment variable `TBB_VERSION` to 1: the output
 must contain lines starting with `TBBmalloc:`. To share one download
 between build directories, pass
@@ -357,8 +380,8 @@ threads, so the benchmark thread's CPU time would be meaningless.
   trust differences that appear in both.
 - **Run one benchmark process at a time.** Two benchmark runs in different
   terminals compete for the same cores and contaminate each other; this
-  happened twice in the published stages (see the README's Setup
-  section). Wait for one run to finish before starting the next.
+  happened twice in the published stages (see
+  [benchmark-setup.md](benchmark-setup.md#setup)). Wait for one run to finish before starting the next.
 - With one submitting thread, use at most `hardware_concurrency() - 1`
   workers for a fair row; the largest worker count in the default sweep
   oversubscribes the CPU.
@@ -403,7 +426,7 @@ PowerShell does not):
 ```
 
 This writes `throughput.svg`, `submit_share.svg` and `notify_share.svg`
-(the Stage 3 charts in the README). For another benchmark, pass
+(the Stage 3 charts in [benchmark-results.md](benchmark-results.md)). For another benchmark, pass
 `--bench`, for example `--bench BM_Throughput_Post --prefix post`. For a
 ratio of two benchmarks' throughput (one chart, hollow where either row
 has cv ≥ 5%), pass `--ratio NUM DEN`; the Stage 4 chart came from:
@@ -436,6 +459,12 @@ pinned runs; the Stage 18 chart came from:
 
 ```powershell
 .\.venv\Scripts\python tools\plot_bench.py --libraries --prefix libraries --out docs\figures "docs\results\stage21_libraries_same_*.txt"
+```
+
+It draws the benchmarks and libraries it finds; the Stage 22 chart came from:
+
+```powershell
+.\.venv\Scripts\python tools\plot_bench.py --libraries --prefix task_group --out docs\figures "docs\results\stage22_wait_same_*.txt"
 ```
 
 `--prefix` puts a name in front of each file,

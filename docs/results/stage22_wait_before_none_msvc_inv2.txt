@@ -1,0 +1,23 @@
+2026-12-25T19:15:46+05:30
+Running C:\Users\Akshay\AppData\Local\Temp\claude\s\773066574759\scratchpad\v0\m\benchmarks\Release\library_bench.exe
+Run on (24 X 4392 MHz CPU s)
+CPU Caches:
+  L1 Data 48 KiB (x12)
+  L1 Instruction 32 KiB (x12)
+  L2 Unified 1024 KiB (x12)
+  L3 Unified 32768 KiB (x2)
+--------------------------------------------------------------------------------------------------------
+Benchmark                                              Time             CPU   Iterations UserCounters...
+--------------------------------------------------------------------------------------------------------
+BM_TreeWait<OursStealing>/4/real_time_mean       1036435 ns        45956 ns            5 items_per_second=15.8083M/s
+BM_TreeWait<OursStealing>/4/real_time_median     1033301 ns        0.000 ns            5 items_per_second=15.855M/s
+BM_TreeWait<OursStealing>/4/real_time_stddev       10176 ns       102760 ns            5 items_per_second=153.67k/s
+BM_TreeWait<OursStealing>/4/real_time_cv            0.98 %        223.61 %             5 items_per_second=0.97%
+BM_TreeWait<OursStealing>/12/real_time_mean      1051502 ns        48828 ns            5 items_per_second=15.5869M/s
+BM_TreeWait<OursStealing>/12/real_time_median    1049309 ns        0.000 ns            5 items_per_second=15.6131M/s
+BM_TreeWait<OursStealing>/12/real_time_stddev      23526 ns       109183 ns            5 items_per_second=351.761k/s
+BM_TreeWait<OursStealing>/12/real_time_cv           2.24 %        223.61 %             5 items_per_second=2.26%
+BM_TreeWait<OursStealing>/24/real_time_mean      1751647 ns        0.000 ns            5 items_per_second=9.35693M/s
+BM_TreeWait<OursStealing>/24/real_time_median    1752483 ns        0.000 ns            5 items_per_second=9.34845M/s
+BM_TreeWait<OursStealing>/24/real_time_stddev      40928 ns        0.000 ns            5 items_per_second=214.917k/s
+BM_TreeWait<OursStealing>/24/real_time_cv           2.34 %          0.00 %             5 items_per_second=2.30%

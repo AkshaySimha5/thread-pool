@@ -1,0 +1,107 @@
+2026-12-25T19:18:37+05:30
+Running C:\Users\Akshay\AppData\Local\Temp\claude\s\773066574759\scratchpad\b-clangpp\benchmarks\library_bench.exe
+Run on (24 X 4392 MHz CPU s)
+CPU Caches:
+  L1 Data 48 KiB (x12)
+  L1 Instruction 32 KiB (x12)
+  L2 Unified 1024 KiB (x12)
+  L3 Unified 32768 KiB (x2)
+-------------------------------------------------------------------------------------------------------------
+Benchmark                                                   Time             CPU   Iterations UserCounters...
+-------------------------------------------------------------------------------------------------------------
+BM_Sort<OursStealing>/1048576/24/real_time_mean          5.92 ms        0.284 ms            5 items_per_second=176.997M/s
+BM_Sort<OursStealing>/1048576/24/real_time_median        5.92 ms        0.000 ms            5 items_per_second=177.147M/s
+BM_Sort<OursStealing>/1048576/24/real_time_stddev       0.031 ms        0.635 ms            5 items_per_second=915.299k/s
+BM_Sort<OursStealing>/1048576/24/real_time_cv            0.52 %        223.61 %             5 items_per_second=0.52%
+BM_Sort<OursStealing>/16777216/4/real_time_mean           220 ms        0.000 ms            5 items_per_second=76.187M/s
+BM_Sort<OursStealing>/16777216/4/real_time_median         219 ms        0.000 ms            5 items_per_second=76.4496M/s
+BM_Sort<OursStealing>/16777216/4/real_time_stddev        4.28 ms        0.000 ms            5 items_per_second=1.47415M/s
+BM_Sort<OursStealing>/16777216/4/real_time_cv            1.94 %          0.00 %             5 items_per_second=1.93%
+BM_Sort<OursGroup>/16777216/4/real_time_mean              220 ms        0.000 ms            5 items_per_second=76.1376M/s
+BM_Sort<OursGroup>/16777216/4/real_time_median            221 ms        0.000 ms            5 items_per_second=75.7519M/s
+BM_Sort<OursGroup>/16777216/4/real_time_stddev           3.43 ms        0.000 ms            5 items_per_second=1.19268M/s
+BM_Sort<OursGroup>/16777216/4/real_time_cv               1.56 %          0.00 %             5 items_per_second=1.57%
+BM_Sort<Taskflow>/16777216/24/real_time_mean             89.1 ms        0.000 ms            5 items_per_second=188.39M/s
+BM_Sort<Taskflow>/16777216/24/real_time_median           89.3 ms        0.000 ms            5 items_per_second=187.787M/s
+BM_Sort<Taskflow>/16777216/24/real_time_stddev           2.45 ms        0.000 ms            5 items_per_second=5.16741M/s
+BM_Sort<Taskflow>/16777216/24/real_time_cv               2.75 %          0.00 %             5 items_per_second=2.74%
+BM_Sort<OursGroup>/1048576/1/real_time_mean              40.5 ms         1.56 ms            5 items_per_second=25.8683M/s
+BM_Sort<OursGroup>/1048576/1/real_time_median            40.4 ms        0.000 ms            5 items_per_second=25.9401M/s
+BM_Sort<OursGroup>/1048576/1/real_time_stddev           0.184 ms         3.49 ms            5 items_per_second=117.237k/s
+BM_Sort<OursGroup>/1048576/1/real_time_cv                0.45 %        223.61 %             5 items_per_second=0.45%
+BM_Sort<Taskflow>/16777216/4/real_time_mean               221 ms         6.25 ms            5 items_per_second=76.0267M/s
+BM_Sort<Taskflow>/16777216/4/real_time_median             221 ms        0.000 ms            5 items_per_second=75.863M/s
+BM_Sort<Taskflow>/16777216/4/real_time_stddev            4.66 ms         8.56 ms            5 items_per_second=1.61886M/s
+BM_Sort<Taskflow>/16777216/4/real_time_cv                2.11 %        136.93 %             5 items_per_second=2.13%
+BM_Sort<Tbb>/1048576/4/real_time_mean                    12.5 ms        0.000 ms            5 items_per_second=83.7234M/s
+BM_Sort<Tbb>/1048576/4/real_time_median                  12.5 ms        0.000 ms            5 items_per_second=84.1768M/s
+BM_Sort<Tbb>/1048576/4/real_time_stddev                 0.191 ms        0.000 ms            5 items_per_second=1.2688M/s
+BM_Sort<Tbb>/1048576/4/real_time_cv                      1.52 %          0.00 %             5 items_per_second=1.52%
+BM_Sort<Taskflow>/1048576/12/real_time_mean              6.91 ms        0.625 ms            5 items_per_second=151.79M/s
+BM_Sort<Taskflow>/1048576/12/real_time_median            6.93 ms        0.000 ms            5 items_per_second=151.408M/s
+BM_Sort<Taskflow>/1048576/12/real_time_stddev           0.055 ms        0.856 ms            5 items_per_second=1.21522M/s
+BM_Sort<Taskflow>/1048576/12/real_time_cv                0.80 %        136.93 %             5 items_per_second=0.80%
+BM_Sort<Tbb>/16777216/24/real_time_mean                  84.3 ms        0.000 ms            5 items_per_second=199.024M/s
+BM_Sort<Tbb>/16777216/24/real_time_median                84.4 ms        0.000 ms            5 items_per_second=198.678M/s
+BM_Sort<Tbb>/16777216/24/real_time_stddev               0.744 ms        0.000 ms            5 items_per_second=1.7635M/s
+BM_Sort<Tbb>/16777216/24/real_time_cv                    0.88 %          0.00 %             5 items_per_second=0.89%
+BM_Sort<OursStealing>/16777216/24/real_time_mean         94.7 ms        0.000 ms            5 items_per_second=177.323M/s
+BM_Sort<OursStealing>/16777216/24/real_time_median       93.9 ms        0.000 ms            5 items_per_second=178.719M/s
+BM_Sort<OursStealing>/16777216/24/real_time_stddev       3.55 ms        0.000 ms            5 items_per_second=6.47967M/s
+BM_Sort<OursStealing>/16777216/24/real_time_cv           3.74 %          0.00 %             5 items_per_second=3.65%
+BM_Sort<Taskflow>/1048576/24/real_time_mean              5.65 ms        0.240 ms            5 items_per_second=185.516M/s
+BM_Sort<Taskflow>/1048576/24/real_time_median            5.65 ms        0.000 ms            5 items_per_second=185.438M/s
+BM_Sort<Taskflow>/1048576/24/real_time_stddev           0.044 ms        0.538 ms            5 items_per_second=1.46202M/s
+BM_Sort<Taskflow>/1048576/24/real_time_cv                0.78 %        223.61 %             5 items_per_second=0.79%
+BM_Sort<OursStealing>/1048576/4/real_time_mean           12.6 ms        0.521 ms            5 items_per_second=83.4186M/s
+BM_Sort<OursStealing>/1048576/4/real_time_median         12.5 ms        0.000 ms            5 items_per_second=83.5556M/s
+BM_Sort<OursStealing>/1048576/4/real_time_stddev        0.055 ms         1.16 ms            5 items_per_second=364.564k/s
+BM_Sort<OursStealing>/1048576/4/real_time_cv             0.44 %        223.61 %             5 items_per_second=0.44%
+BM_Sort<OursStealing>/1048576/12/real_time_mean          6.94 ms        0.625 ms            5 items_per_second=151.139M/s
+BM_Sort<OursStealing>/1048576/12/real_time_median        6.91 ms        0.000 ms            5 items_per_second=151.686M/s
+BM_Sort<OursStealing>/1048576/12/real_time_stddev       0.091 ms        0.856 ms            5 items_per_second=1.95374M/s
+BM_Sort<OursStealing>/1048576/12/real_time_cv            1.31 %        136.93 %             5 items_per_second=1.29%
+BM_Sort<OursGroup>/16777216/24/real_time_mean            89.0 ms         3.12 ms            5 items_per_second=188.498M/s
+BM_Sort<OursGroup>/16777216/24/real_time_median          89.4 ms        0.000 ms            5 items_per_second=187.625M/s
+BM_Sort<OursGroup>/16777216/24/real_time_stddev          2.15 ms         6.99 ms            5 items_per_second=4.50393M/s
+BM_Sort<OursGroup>/16777216/24/real_time_cv              2.41 %        223.61 %             5 items_per_second=2.39%
+BM_Sort<OursGroup>/1048576/4/real_time_mean              12.6 ms        0.000 ms            5 items_per_second=83.2881M/s
+BM_Sort<OursGroup>/1048576/4/real_time_median            12.6 ms        0.000 ms            5 items_per_second=83.409M/s
+BM_Sort<OursGroup>/1048576/4/real_time_stddev           0.109 ms        0.000 ms            5 items_per_second=719.287k/s
+BM_Sort<OursGroup>/1048576/4/real_time_cv                0.87 %          0.00 %             5 items_per_second=0.86%
+BM_Sort<OursGroup>/1048576/12/real_time_mean             6.99 ms        0.000 ms            5 items_per_second=150.03M/s
+BM_Sort<OursGroup>/1048576/12/real_time_median           7.04 ms        0.000 ms            5 items_per_second=148.915M/s
+BM_Sort<OursGroup>/1048576/12/real_time_stddev          0.134 ms        0.000 ms            5 items_per_second=2.93613M/s
+BM_Sort<OursGroup>/1048576/12/real_time_cv               1.92 %          0.00 %             5 items_per_second=1.96%
+BM_Sort<OursGroup>/1048576/24/real_time_mean             5.90 ms        0.521 ms            5 items_per_second=177.798M/s
+BM_Sort<OursGroup>/1048576/24/real_time_median           5.90 ms        0.000 ms            5 items_per_second=177.678M/s
+BM_Sort<OursGroup>/1048576/24/real_time_stddev          0.093 ms        0.713 ms            5 items_per_second=2.80388M/s
+BM_Sort<OursGroup>/1048576/24/real_time_cv               1.57 %        136.93 %             5 items_per_second=1.58%
+BM_Sort<Tbb>/16777216/4/real_time_mean                    221 ms        0.000 ms            5 items_per_second=76.064M/s
+BM_Sort<Tbb>/16777216/4/real_time_median                  222 ms        0.000 ms            5 items_per_second=75.6601M/s
+BM_Sort<Tbb>/16777216/4/real_time_stddev                 4.76 ms        0.000 ms            5 items_per_second=1.65626M/s
+BM_Sort<Tbb>/16777216/4/real_time_cv                     2.16 %          0.00 %             5 items_per_second=2.18%
+BM_Sort<Taskflow>/1048576/4/real_time_mean               12.6 ms         1.25 ms            5 items_per_second=83.4419M/s
+BM_Sort<Taskflow>/1048576/4/real_time_median             12.6 ms        0.000 ms            5 items_per_second=83.1501M/s
+BM_Sort<Taskflow>/1048576/4/real_time_stddev            0.153 ms         1.71 ms            5 items_per_second=1.02352M/s
+BM_Sort<Taskflow>/1048576/4/real_time_cv                 1.21 %        136.93 %             5 items_per_second=1.23%
+BM_Sort<Taskflow>/1048576/1/real_time_mean               40.7 ms        0.000 ms            5 items_per_second=25.7551M/s
+BM_Sort<Taskflow>/1048576/1/real_time_median             40.7 ms        0.000 ms            5 items_per_second=25.7564M/s
+BM_Sort<Taskflow>/1048576/1/real_time_stddev            0.260 ms        0.000 ms            5 items_per_second=164.084k/s
+BM_Sort<Taskflow>/1048576/1/real_time_cv                 0.64 %          0.00 %             5 items_per_second=0.64%
+BM_Sort<OursStealing>/1048576/1/real_time_mean           40.9 ms        0.000 ms            5 items_per_second=25.617M/s
+BM_Sort<OursStealing>/1048576/1/real_time_median         40.9 ms        0.000 ms            5 items_per_second=25.6651M/s
+BM_Sort<OursStealing>/1048576/1/real_time_stddev        0.543 ms        0.000 ms            5 items_per_second=335.993k/s
+BM_Sort<OursStealing>/1048576/1/real_time_cv             1.33 %          0.00 %             5 items_per_second=1.31%
+BM_Sort<Tbb>/1048576/24/real_time_mean                   5.40 ms        0.000 ms            5 items_per_second=194.058M/s
+BM_Sort<Tbb>/1048576/24/real_time_median                 5.38 ms        0.000 ms            5 items_per_second=195.057M/s
+BM_Sort<Tbb>/1048576/24/real_time_stddev                0.071 ms        0.000 ms            5 items_per_second=2.51705M/s
+BM_Sort<Tbb>/1048576/24/real_time_cv                     1.31 %          0.00 %             5 items_per_second=1.30%
+BM_Sort<Tbb>/1048576/12/real_time_mean                   6.81 ms        0.000 ms            5 items_per_second=153.894M/s
+BM_Sort<Tbb>/1048576/12/real_time_median                 6.81 ms        0.000 ms            5 items_per_second=153.949M/s
+BM_Sort<Tbb>/1048576/12/real_time_stddev                0.033 ms        0.000 ms            5 items_per_second=746.836k/s
+BM_Sort<Tbb>/1048576/12/real_time_cv                     0.49 %          0.00 %             5 items_per_second=0.49%
+BM_Sort<Tbb>/1048576/1/real_time_mean                    40.6 ms         1.56 ms            5 items_per_second=25.8004M/s
+BM_Sort<Tbb>/1048576/1/real_time_median                  40.8 ms        0.000 ms            5 items_per_second=25.7097M/s
+BM_Sort<Tbb>/1048576/1/real_time_stddev                 0.249 ms         3.49 ms            5 items_per_second=158.315k/s
+BM_Sort<Tbb>/1048576/1/real_time_cv                      0.61 %        223.61 %             5 items_per_second=0.61%

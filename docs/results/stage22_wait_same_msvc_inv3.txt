@@ -1,0 +1,59 @@
+2026-12-25T19:19:38+05:30
+Running C:\Users\Akshay\AppData\Local\Temp\claude\s\773066574759\scratchpad\b-msvc\benchmarks\Release\library_bench.exe
+Run on (24 X 4392 MHz CPU s)
+CPU Caches:
+  L1 Data 48 KiB (x12)
+  L1 Instruction 32 KiB (x12)
+  L2 Unified 1024 KiB (x12)
+  L3 Unified 32768 KiB (x2)
+-------------------------------------------------------------------------------------------------------
+Benchmark                                             Time             CPU   Iterations UserCounters...
+-------------------------------------------------------------------------------------------------------
+BM_TreeWait<Tbb>/4/real_time_mean                460490 ns        0.000 ns            5 items_per_second=35.5793M/s pin=same
+BM_TreeWait<Tbb>/4/real_time_median              460358 ns        0.000 ns            5 items_per_second=35.5876M/s pin=same
+BM_TreeWait<Tbb>/4/real_time_stddev                3773 ns        0.000 ns            5 items_per_second=289.849k/s pin=same
+BM_TreeWait<Tbb>/4/real_time_cv                    0.82 %          0.00 %             5 items_per_second=0.81% pin=same
+BM_TreeWait<Taskflow>/2/real_time_mean           549789 ns        0.000 ns            5 items_per_second=30.246M/s pin=same
+BM_TreeWait<Taskflow>/2/real_time_median         513046 ns        0.000 ns            5 items_per_second=31.9328M/s pin=same
+BM_TreeWait<Taskflow>/2/real_time_stddev          81740 ns        0.000 ns            5 items_per_second=3.76258M/s pin=same
+BM_TreeWait<Taskflow>/2/real_time_cv              14.87 %          0.00 %             5 items_per_second=12.44% pin=same
+BM_TreeWait<OursGroup>/4/real_time_mean          349273 ns        16192 ns            5 items_per_second=47.0619M/s pin=same
+BM_TreeWait<OursGroup>/4/real_time_median        337636 ns        0.000 ns            5 items_per_second=48.5226M/s pin=same
+BM_TreeWait<OursGroup>/4/real_time_stddev         22707 ns        36206 ns            5 items_per_second=2.99883M/s pin=same
+BM_TreeWait<OursGroup>/4/real_time_cv              6.50 %        223.61 %             5 items_per_second=6.37% pin=same
+BM_TreeWait<OursStealing>/4/real_time_mean      1094599 ns        0.000 ns            5 items_per_second=14.9809M/s pin=same
+BM_TreeWait<OursStealing>/4/real_time_median    1081542 ns        0.000 ns            5 items_per_second=15.1478M/s pin=same
+BM_TreeWait<OursStealing>/4/real_time_stddev      37552 ns        0.000 ns            5 items_per_second=500.999k/s pin=same
+BM_TreeWait<OursStealing>/4/real_time_cv           3.43 %          0.00 %             5 items_per_second=3.34% pin=same
+BM_TreeWait<OursStealing>/2/real_time_mean      2045243 ns        0.000 ns            5 items_per_second=8.03069M/s pin=same
+BM_TreeWait<OursStealing>/2/real_time_median    1980562 ns        0.000 ns            5 items_per_second=8.2719M/s pin=same
+BM_TreeWait<OursStealing>/2/real_time_stddev     117120 ns        0.000 ns            5 items_per_second=445.447k/s pin=same
+BM_TreeWait<OursStealing>/2/real_time_cv           5.73 %          0.00 %             5 items_per_second=5.55% pin=same
+BM_TreeWait<OursGroup>/1/real_time_mean         2231717 ns        0.000 ns            5 items_per_second=7.34182M/s pin=same
+BM_TreeWait<OursGroup>/1/real_time_median       2226034 ns        0.000 ns            5 items_per_second=7.35972M/s pin=same
+BM_TreeWait<OursGroup>/1/real_time_stddev         26727 ns        0.000 ns            5 items_per_second=87.0441k/s pin=same
+BM_TreeWait<OursGroup>/1/real_time_cv              1.20 %          0.00 %             5 items_per_second=1.19% pin=same
+BM_TreeWait<Taskflow>/4/real_time_mean           278997 ns        0.000 ns            5 items_per_second=58.747M/s pin=same
+BM_TreeWait<Taskflow>/4/real_time_median         275363 ns        0.000 ns            5 items_per_second=59.496M/s pin=same
+BM_TreeWait<Taskflow>/4/real_time_stddev           6571 ns        0.000 ns            5 items_per_second=1.37533M/s pin=same
+BM_TreeWait<Taskflow>/4/real_time_cv               2.36 %          0.00 %             5 items_per_second=2.34% pin=same
+BM_TreeWait<Tbb>/2/real_time_mean                899509 ns        0.000 ns            5 items_per_second=18.2134M/s pin=same
+BM_TreeWait<Tbb>/2/real_time_median              900539 ns        0.000 ns            5 items_per_second=18.1924M/s pin=same
+BM_TreeWait<Tbb>/2/real_time_stddev                2692 ns        0.000 ns            5 items_per_second=54.5695k/s pin=same
+BM_TreeWait<Tbb>/2/real_time_cv                    0.30 %          0.00 %             5 items_per_second=0.30% pin=same
+BM_TreeWait<OursStealing>/1/real_time_mean      3851480 ns       173611 ns            5 items_per_second=4.25374M/s pin=same
+BM_TreeWait<OursStealing>/1/real_time_median    3848594 ns        0.000 ns            5 items_per_second=4.25688M/s pin=same
+BM_TreeWait<OursStealing>/1/real_time_stddev      15455 ns       388206 ns            5 items_per_second=17.0711k/s pin=same
+BM_TreeWait<OursStealing>/1/real_time_cv           0.40 %        223.61 %             5 items_per_second=0.40% pin=same
+BM_TreeWait<OursGroup>/2/real_time_mean          710433 ns        0.000 ns            5 items_per_second=23.3863M/s pin=same
+BM_TreeWait<OursGroup>/2/real_time_median        760530 ns        0.000 ns            5 items_per_second=21.5416M/s pin=same
+BM_TreeWait<OursGroup>/2/real_time_stddev         90356 ns        0.000 ns            5 items_per_second=3.20768M/s pin=same
+BM_TreeWait<OursGroup>/2/real_time_cv             12.72 %          0.00 %             5 items_per_second=13.72% pin=same
+BM_TreeWait<Tbb>/1/real_time_mean               1791210 ns        0.000 ns            5 items_per_second=9.14652M/s pin=same
+BM_TreeWait<Tbb>/1/real_time_median             1788915 ns        0.000 ns            5 items_per_second=9.15806M/s pin=same
+BM_TreeWait<Tbb>/1/real_time_stddev                9088 ns        0.000 ns            5 items_per_second=46.355k/s pin=same
+BM_TreeWait<Tbb>/1/real_time_cv                    0.51 %          0.00 %             5 items_per_second=0.51% pin=same
+BM_TreeWait<Taskflow>/1/real_time_mean          1138878 ns        0.000 ns            5 items_per_second=15.162M/s pin=same
+BM_TreeWait<Taskflow>/1/real_time_median         987383 ns        0.000 ns            5 items_per_second=16.5923M/s pin=same
+BM_TreeWait<Taskflow>/1/real_time_stddev         341253 ns        0.000 ns            5 items_per_second=3.24061M/s pin=same
+BM_TreeWait<Taskflow>/1/real_time_cv              29.96 %          0.00 %             5 items_per_second=21.37% pin=same

@@ -22,7 +22,7 @@ Things to know:
 - **Compiler versions differ from the published results.** The runners
   have whatever Ubuntu 24.04, Visual Studio 2022 and MSYS2 currently ship
   (the MinGW jobs print theirs in the "Toolchain versions" step). The
-  README's verified versions (MSVC 19.51, GCC 14.2.0, Clang 19.1.7) are
+  verified versions in [build.md](build.md#verified-environment) (MSVC 19.51, GCC 14.2.0, Clang 19.1.7) are
   the author's machine.
 - **Benchmark numbers from CI are not used.** Runners are shared virtual
   machines, so their timings are far too noisy. The smoke run only checks
@@ -31,6 +31,49 @@ Things to know:
   you start it by hand (below).
 - **A newer push cancels the older run** on the same branch, if that run is
   still going.
+
+## Status
+
+A GitHub Actions workflow builds and runs
+`ctest` (`task_test`, `thread_pool_test`, `post_batch_test`,
+`post_terminate_test`, `post_batch_terminate_test`, the same four pool
+tests for `WorkStealingPool`, `work_stealing_pool_test`,
+`baseline_pool_test`) on every push to `main`. Run #25 (commit `276afc4`,
+Stage 21) passed all 11 jobs. Earlier milestones: run #24 (commit `372d5f8`),
+the first with `WorkStealingPool::wait` (Stage 20); run #23 (commit `b55d886`), the first with `WorkStealingPool`
+(Stage 19); run #22 (commit `24ccc47`, Stage 18); run #21 (commit `3a9f420`, Stage 17); run #20 (commit `6ed1bc8`), the first
+passing run with `post_batch` (Stage 16); run #18 (commit `b4375a9`, Stage 15); run #17 (commit
+`0a049f1`), the fixed `ThreadPool` layout of Stage 14;
+run #16 (commit `16a3ecf`), `layout_probe` and the
+`BasicTask` template (Stage 13); run #15 (commit `7261810`), `RingQueue` and
+its test (Stage 12); run #14 (commit `2f696d1`), the benchmark thread pinning of
+Stage 11; run #12 (commit `2ad39ed`), the
+small-buffer `Task` of Stage 10 and `task_test`; run #10 (commit
+`9420db8`), `Task` built under the lock (Stage 9); run #6 (commit `8b9b0a4`), the `stop_callback` design of
+Stage 7; the first passing run, #2 (commit `9e5c405`), the earlier
+`condition_variable_any` design:
+
+| Platform | Compilers | Build | Result |
+|---|---|---|---|
+| Ubuntu 24.04 | GCC, Clang | Debug + ThreadSanitizer | pass |
+| Ubuntu 24.04 | GCC, Clang | Debug + AddressSanitizer (leak checks on) | pass |
+| Ubuntu 24.04 | GCC, Clang | Debug + UndefinedBehaviorSanitizer (halt on first finding) | pass |
+| Ubuntu 24.04 | GCC, Clang | Release, plus a benchmark smoke run | pass |
+| Windows Server 2022 | MSVC | Release, plus a benchmark smoke run | pass |
+| Windows Server 2022 | MSYS2 UCRT64 GCC, Clang (libstdc++) | Release | pass |
+
+What this does and does not show:
+
+- The runners use their own compiler versions (Ubuntu 24.04's and MSYS2's
+  defaults at the time of the run, the runner image's Visual Studio), not
+  the versions in [build.md](build.md#verified-environment).
+- A sanitizer only checks what the tests execute, and ThreadSanitizer only
+  sees interleavings that happen in that run. One clean run per
+  configuration is evidence, not proof, of no data races.
+- `tsan.supp` hides one known false positive in libstdc++'s exception
+  handling (`std::__future_base::_Result`); nothing else is suppressed.
+- Benchmark numbers from the runners are not used (shared virtual
+  machines; the smoke run only checks that `micro_bench` runs).
 
 ## Cost
 
@@ -184,7 +227,7 @@ and print only the failed steps' logs.
 
 ## After a change
 
-The README's "Continuous integration" section names the run and commit
+The "Status" section above names the run and commit
 its results come from. When a later change matters for correctness (for
 example switching `ThreadPool`'s wake-up design), update it to the run
 that tested that change.

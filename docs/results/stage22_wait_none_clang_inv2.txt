@@ -1,0 +1,59 @@
+2026-12-25T19:18:30+05:30
+Running C:\Users\Akshay\AppData\Local\Temp\claude\s\773066574759\scratchpad\b-clangpp\benchmarks\library_bench.exe
+Run on (24 X 4392 MHz CPU s)
+CPU Caches:
+  L1 Data 48 KiB (x12)
+  L1 Instruction 32 KiB (x12)
+  L2 Unified 1024 KiB (x12)
+  L3 Unified 32768 KiB (x2)
+--------------------------------------------------------------------------------------------------------
+Benchmark                                              Time             CPU   Iterations UserCounters...
+--------------------------------------------------------------------------------------------------------
+BM_TreeWait<OursGroup>/24/real_time_mean          461464 ns        23321 ns            5 items_per_second=35.5098M/s
+BM_TreeWait<OursGroup>/24/real_time_median        458340 ns        0.000 ns            5 items_per_second=35.7442M/s
+BM_TreeWait<OursGroup>/24/real_time_stddev          7612 ns        52147 ns            5 items_per_second=577.778k/s
+BM_TreeWait<OursGroup>/24/real_time_cv              1.65 %        223.61 %             5 items_per_second=1.63%
+BM_TreeWait<Taskflow>/24/real_time_mean           277500 ns        12652 ns            5 items_per_second=59.1962M/s
+BM_TreeWait<Taskflow>/24/real_time_median         273100 ns        0.000 ns            5 items_per_second=59.9891M/s
+BM_TreeWait<Taskflow>/24/real_time_stddev          16113 ns        28290 ns            5 items_per_second=3.40761M/s
+BM_TreeWait<Taskflow>/24/real_time_cv               5.81 %        223.61 %             5 items_per_second=5.76%
+BM_TreeWait<OursStealing>/4/real_time_mean       6546397 ns        0.000 ns            5 items_per_second=2.545M/s
+BM_TreeWait<OursStealing>/4/real_time_median     6166633 ns        0.000 ns            5 items_per_second=2.65672M/s
+BM_TreeWait<OursStealing>/4/real_time_stddev     1034833 ns        0.000 ns            5 items_per_second=335.777k/s
+BM_TreeWait<OursStealing>/4/real_time_cv           15.81 %          0.00 %             5 items_per_second=13.19%
+BM_TreeWait<Tbb>/12/real_time_mean                207656 ns        0.000 ns            5 items_per_second=79.0375M/s
+BM_TreeWait<Tbb>/12/real_time_median              210288 ns        0.000 ns            5 items_per_second=77.9073M/s
+BM_TreeWait<Tbb>/12/real_time_stddev                9727 ns        0.000 ns            5 items_per_second=3.804M/s
+BM_TreeWait<Tbb>/12/real_time_cv                    4.68 %          0.00 %             5 items_per_second=4.81%
+BM_TreeWait<OursStealing>/24/real_time_mean     20050770 ns       781250 ns            5 items_per_second=818.031k/s
+BM_TreeWait<OursStealing>/24/real_time_median   19685050 ns        0.000 ns            5 items_per_second=832.256k/s
+BM_TreeWait<OursStealing>/24/real_time_stddev     769258 ns      1746928 ns            5 items_per_second=31.1354k/s
+BM_TreeWait<OursStealing>/24/real_time_cv           3.84 %        223.61 %             5 items_per_second=3.81%
+BM_TreeWait<OursGroup>/4/real_time_mean           584115 ns        42517 ns            5 items_per_second=29.2402M/s
+BM_TreeWait<OursGroup>/4/real_time_median         505683 ns        0.000 ns            5 items_per_second=32.3978M/s
+BM_TreeWait<OursGroup>/4/real_time_stddev         141835 ns        58219 ns            5 items_per_second=6.19458M/s
+BM_TreeWait<OursGroup>/4/real_time_cv              24.28 %        136.93 %             5 items_per_second=21.19%
+BM_TreeWait<Taskflow>/12/real_time_mean           373909 ns        32552 ns            5 items_per_second=45.8026M/s
+BM_TreeWait<Taskflow>/12/real_time_median         337087 ns        0.000 ns            5 items_per_second=48.6016M/s
+BM_TreeWait<Taskflow>/12/real_time_stddev          93315 ns        72789 ns            5 items_per_second=10.1282M/s
+BM_TreeWait<Taskflow>/12/real_time_cv              24.96 %        223.61 %             5 items_per_second=22.11%
+BM_TreeWait<Taskflow>/4/real_time_mean            663779 ns        0.000 ns            5 items_per_second=25.469M/s
+BM_TreeWait<Taskflow>/4/real_time_median          699112 ns        0.000 ns            5 items_per_second=23.434M/s
+BM_TreeWait<Taskflow>/4/real_time_stddev          131664 ns        0.000 ns            5 items_per_second=5.00677M/s
+BM_TreeWait<Taskflow>/4/real_time_cv               19.84 %          0.00 %             5 items_per_second=19.66%
+BM_TreeWait<Tbb>/24/real_time_mean                147051 ns        0.000 ns            5 items_per_second=111.536M/s
+BM_TreeWait<Tbb>/24/real_time_median              149779 ns        0.000 ns            5 items_per_second=109.381M/s
+BM_TreeWait<Tbb>/24/real_time_stddev                5507 ns        0.000 ns            5 items_per_second=4.21523M/s
+BM_TreeWait<Tbb>/24/real_time_cv                    3.74 %          0.00 %             5 items_per_second=3.78%
+BM_TreeWait<OursStealing>/12/real_time_mean     15331368 ns        0.000 ns            5 items_per_second=1.06906M/s
+BM_TreeWait<OursStealing>/12/real_time_median   15490100 ns        0.000 ns            5 items_per_second=1.05764M/s
+BM_TreeWait<OursStealing>/12/real_time_stddev     355372 ns        0.000 ns            5 items_per_second=25.1345k/s
+BM_TreeWait<OursStealing>/12/real_time_cv           2.32 %          0.00 %             5 items_per_second=2.35%
+BM_TreeWait<OursGroup>/12/real_time_mean          495650 ns        39809 ns            5 items_per_second=33.3259M/s
+BM_TreeWait<OursGroup>/12/real_time_median        500313 ns        0.000 ns            5 items_per_second=32.7455M/s
+BM_TreeWait<OursGroup>/12/real_time_stddev         49320 ns        54511 ns            5 items_per_second=3.43485M/s
+BM_TreeWait<OursGroup>/12/real_time_cv              9.95 %        136.93 %             5 items_per_second=10.31%
+BM_TreeWait<Tbb>/4/real_time_mean                 558624 ns        20425 ns            5 items_per_second=29.5565M/s
+BM_TreeWait<Tbb>/4/real_time_median               580746 ns        0.000 ns            5 items_per_second=28.2103M/s
+BM_TreeWait<Tbb>/4/real_time_stddev                51487 ns        45671 ns            5 items_per_second=3.10718M/s
+BM_TreeWait<Tbb>/4/real_time_cv                     9.22 %        223.61 %             5 items_per_second=10.51%

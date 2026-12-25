@@ -73,7 +73,7 @@ void ThreadPool::worker_loop(std::stop_token st) {
     // A plain condition_variable cannot observe a stop_token, so this worker
     // wakes the sleepers itself when stop is requested. It is registered once
     // per worker, not once per wait (condition_variable_any's stop_token
-    // wait registered one on every call; see README Stage 5).
+    // wait registered one on every call; see docs/findings.md).
     //
     // The empty critical section prevents a lost wake-up: a worker that has
     // evaluated the predicate (false) but not yet blocked still HOLDS mutex_,

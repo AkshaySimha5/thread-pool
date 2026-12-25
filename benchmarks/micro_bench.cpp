@@ -253,7 +253,7 @@ void BatchArgs(benchmark::internal::Benchmark* b) {
 
 // Throughput, collecting and waiting on every future (what a typical user does).
 //
-// Extra counters (diagnostics, see README "Next experiments"):
+// Extra counters (diagnostics, see docs/findings.md):
 //   submit_share  fraction of the wall time spent in the submit loop, versus
 //                 waiting for the futures. Close to 1 means the producer is the
 //                 bottleneck (the workers keep up with whatever it submits).

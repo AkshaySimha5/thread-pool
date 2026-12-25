@@ -136,7 +136,7 @@ public:
      * The range is iterated outside the lock, so it may itself use the
      * pool. Workers cannot take tasks while the block is being moved into
      * the queue, nor other threads post: typically up to 0.7 ms for
-     * 100,000 small tasks (README, Stage 17).
+     * 100,000 small tasks (docs/findings.md, Stage 17).
      *
      * Exceptions escaping a task call std::terminate, as in post().
      */
@@ -175,8 +175,8 @@ private:
      * Task, i.e. its heap allocation and a move of the callable into it,
      * is built under the lock: building it before taking the lock made
      * ThreadPool 0.41x to 0.77x of StopCbPool on MSVC at 1 to 4 workers
-     * (README, Stage 8). A header template for that reason; the rest of
-     * the pool lives in src/thread_pool.cpp.
+     * (docs/findings.md, Stage 8). A header template for that reason; the
+     * rest of the pool lives in src/thread_pool.cpp.
      */
     template <typename Fn>
     void enqueue(Fn&& fn) {
@@ -201,7 +201,8 @@ private:
     // On MSVC, throughput at 1 to 4 workers depends on that position, and
     // without them it changed with the address the pool happened to get.
     // Byte 16 for the queue was the fastest position measured there; GCC
-    // and Clang showed no clear preference (README, Stages 13 and 14).
+    // and Clang showed no clear preference (docs/findings.md,
+    // Stages 13 and 14).
     // Reordering or adding members before condition_ moves them: rerun
     // benchmarks/layout_probe.
     alignas(64) bool stopping_ = false;  // guarded by mutex_

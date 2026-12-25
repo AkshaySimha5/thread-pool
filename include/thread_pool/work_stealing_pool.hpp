@@ -5,6 +5,7 @@
 #include <condition_variable>
 #include <cstddef>
 #include <deque>
+#include <exception>
 #include <functional>
 #include <future>
 #include <memory>
@@ -19,6 +20,8 @@
 #include "thread_pool/detail/task.hpp"
 
 namespace thread_pool {
+
+class TaskGroup;
 
 #if defined(_MSC_VER)
 #pragma warning(push)
@@ -35,8 +38,8 @@ namespace thread_pool {
  * - A worker with nothing in either steals the oldest task of another worker.
  *
  * Use it for divide-and-conquer work. If all tasks come from outside the
- * pool, ThreadPool is the simpler choice and at least as fast (README,
- * Stages 18 and 19).
+ * pool, ThreadPool is the simpler choice and at least as fast
+ * (docs/findings.md, Stages 18 and 19).
  *
  * As in ThreadPool:
  * - N > 0 workers, else std::invalid_argument.
@@ -45,7 +48,8 @@ namespace thread_pool {
  * - shutdown() and the destructor drain: every accepted task runs.
  * - A task that blocks until another task of the pool has run can deadlock
  *   the pool, once every worker is blocked that way. For the tasks it has
- *   submitted itself, a task can call wait() instead of blocking.
+ *   submitted itself, a task can use a TaskGroup (below) or call wait()
+ *   instead of blocking.
  *
  * Different from ThreadPool:
  * - Tasks do not start in submission order. Tasks submitted from outside are
@@ -115,6 +119,10 @@ public:
      * - Tasks run this way are nested on the worker's stack, so recursion
      *   needs a sensible cut-off.
      *
+     * For many small subtasks a TaskGroup is faster: a std::future costs
+     * more than the scheduling, above all with MinGW-w64
+     * (docs/findings.md, Stage 22).
+     *
      * A future that this pool's submit() did not create also works, but its
      * result may be noticed up to 10 ms late.
      */
@@ -173,12 +181,14 @@ public:
     }
 
 private:
+    friend class TaskGroup;
+
     // A worker's own queue, on cache lines of its own.
     struct Local {
         alignas(64) std::atomic<std::size_t> size{0};  // tasks.size(), written under mutex
         alignas(16) std::deque<detail::Task> tasks;    // owner: back; thieves: front
         std::mutex mutex;
-        // On a line of its own: how many workers sleep in wait(). Raised
+        // On a line of its own: how many threads sleep in wait(). Raised
         // under mutex.
         alignas(64) std::atomic<std::size_t> waiters{0};
         std::size_t victim = 0;  // used by the owner only, see steal()
@@ -234,13 +244,20 @@ private:
         }, &future);
     }
 
-    /// Run tasks on this worker until ready(future).
-    void help_until(bool (*ready)(const void*), const void* future);
+    /// Run tasks on this worker until ready(what).
+    void help_until(bool (*ready)(const void*), const void* what);
+    /// Sleep until ready(what), on a thread that is not one of the workers.
+    /// Only for something that a task of this pool makes ready.
+    void sleep_until(bool (*ready)(const void*), const void* what);
 
-    /// Wake the workers in wait(), if any; see "Waiting" below. take_own()
+    /// Raise or lower every worker's `waiters`; mutex_ held.
+    void raise_waiters();
+    void lower_waiters() noexcept;
+    /// Wake the threads in wait(), if any; see "Waiting" below. take_own()
     /// and take_shared() do the same under the lock they need anyway.
     void announce_results(Local& own);
     void wake_waiters();
+    void notify_waiters() noexcept;
 
     void worker_loop(Local& own);
     bool take_own(Local& own, detail::Task& task);
@@ -265,18 +282,21 @@ private:
     // runs, no queue holds one, and the pool is finished. A worker sleeping in
     // wait() counts as a sleeper, but it is in the middle of a task.
     //
-    // Waiting. A worker sleeping in wait() must also wake when its future gets
-    // ready, which happens inside the standard library:
-    //   finisher: makes the future ready,     then checks its own waiters
-    //   waiter:   raises everyone's waiters,  then looks at the future
+    // Waiting. A thread sleeping in wait() must also wake when its future or
+    // TaskGroup gets ready. A future does that inside the standard library,
+    // and a group may be gone right after, so the task cannot do the waking:
+    //   finisher: makes the result ready,     then checks its own waiters
+    //   waiter:   raises everyone's waiters,  then looks at the result
     // The waiter raises each count with a read-modify-write under that
     // queue's mutex, and waiting_, all while holding mutex_. The finisher
     // checks one of them in whichever way costs least: under its queue's
     // mutex when it takes its next task there, under mutex_ when it takes one
     // from the shared queue, else with a read-modify-write. In each case one
     // side comes first: if it is the finisher, the waiter sees the ready
-    // future, else the finisher sees the waiter, and notifies as above. The
+    // result, else the finisher sees the waiter, and notifies as above. The
     // finisher must check after every task, before it runs anything else.
+    // Threads that are not workers wait on a condition variable of their own,
+    // so that they never receive the wake-up for a new task.
     std::unique_ptr<Local[]> local_;
     const std::size_t count_;
     alignas(64) std::atomic<std::size_t> shared_size_{0};  // hint, written under mutex_
@@ -285,9 +305,11 @@ private:
     std::condition_variable condition_;
     bool stopping_ = false;  // guarded by mutex_: reject tasks from outside
     bool finished_ = false;  // guarded by mutex_: workers return
-    std::size_t waiting_ = 0;  // guarded by mutex_: sleepers in wait()
+    std::size_t waiting_ = 0;  // guarded by mutex_: workers asleep in wait()
+    std::size_t outside_waiting_ = 0;  // guarded by mutex_: other threads
     // On a line of its own: every push by a task reads it.
     alignas(64) std::atomic<std::size_t> sleepers_{0};  // written under mutex_
+    std::condition_variable outside_condition_;  // threads that are not workers
 
     // Last member: joined before the state the workers use is destroyed.
     std::vector<std::jthread> workers_;
@@ -296,5 +318,127 @@ private:
 #if defined(_MSC_VER)
 #pragma warning(pop)
 #endif
+
+/**
+ * @brief Tasks of a WorkStealingPool that are waited for together.
+ *
+ * The way to split work inside a task (since Stage 22):
+ *
+ *     thread_pool::TaskGroup group(pool);
+ *     group.run([&] { left = solve(first_half); });
+ *     right = solve(second_half);
+ *     group.wait();                 // runs other tasks until left is there
+ *
+ * run() is post() plus counting: no future and, for a callable of up to two
+ * pointers, no allocation of its own.
+ *
+ * - wait() returns when every task given to run() has finished, and rethrows
+ *   the first exception that escaped one of them. The others still run.
+ *   After wait() the group can be used again.
+ * - The destructor waits too, but drops the exception. So the tasks may refer
+ *   to local variables declared before the group, even if an exception skips
+ *   the call to wait().
+ * - A task's callable is destroyed before wait() returns.
+ * - Tasks of the group may call run() on it. One thread at a time may wait.
+ * - wait() works anywhere. On a worker of the pool it runs other tasks, with
+ *   the rules of WorkStealingPool::wait(): wait only for groups whose tasks
+ *   were created by this task or its descendants, and hold no mutex that
+ *   tasks lock. On any other thread it blocks.
+ * - The pool must outlive the group.
+ */
+class TaskGroup {
+public:
+    explicit TaskGroup(WorkStealingPool& pool) noexcept : pool_(pool) {}
+    ~TaskGroup() { wait_for_tasks(); }
+    TaskGroup(const TaskGroup&) = delete;
+    TaskGroup& operator=(const TaskGroup&) = delete;
+
+    /// Queue f. Throws as WorkStealingPool::post(); then f does not run.
+    template <typename F>
+        requires std::invocable<std::decay_t<F>>
+    void run(F&& f) {
+        // A task from outside may finish before enqueue() returns.
+        pending_.fetch_add(1, std::memory_order_relaxed);
+        try {
+            pool_.enqueue(Job<std::decay_t<F>>(*this, std::forward<F>(f)));
+        } catch (...) {
+            pending_.fetch_sub(1, std::memory_order_acq_rel);
+            throw;
+        }
+    }
+
+    /// Wait for all tasks; rethrow the first exception, if any.
+    void wait() {
+        wait_for_tasks();
+        if (failed_.load(std::memory_order_relaxed)) {
+            failed_.store(false, std::memory_order_relaxed);
+            std::rethrow_exception(std::exchange(error_, nullptr));
+        }
+    }
+
+private:
+    // What run() queues. It destroys the callable itself, right after the
+    // call: the queue's Task, which holds the Job, lives on for a moment.
+    template <typename Fn>
+    class Job {
+    public:
+        template <typename F>
+        Job(TaskGroup& group, F&& f) : group_(&group), fn_(std::forward<F>(f)) {}
+        Job(Job&& other) noexcept(std::is_nothrow_move_constructible_v<Fn>)
+            : group_(other.group_), fn_(std::move(other.fn_)) {
+            other.destroy();
+        }
+        Job& operator=(Job&&) = delete;
+        ~Job() {
+            if (group_ != nullptr) destroy();
+        }
+
+        void operator()() noexcept {
+            TaskGroup& group = *group_;
+            try {
+                std::invoke(std::move(fn_));
+            } catch (...) {
+                group.fail(std::current_exception());
+            }
+            destroy();
+            // The group may be gone after this, so nothing may follow. The
+            // worker wakes the waiting thread: see "Waiting" above.
+            group.pending_.fetch_sub(1, std::memory_order_acq_rel);
+        }
+
+    private:
+        void destroy() noexcept {
+            fn_.~Fn();
+            group_ = nullptr;
+        }
+
+        TaskGroup* group_;  // null: fn_ is destroyed
+        union {
+            Fn fn_;
+        };
+    };
+
+    void fail(std::exception_ptr error) noexcept {
+        if (!failed_.exchange(true, std::memory_order_relaxed)) error_ = std::move(error);
+    }
+
+    void wait_for_tasks() {
+        const auto ready = [](const void* pending) {
+            return static_cast<const std::atomic<std::size_t>*>(pending)->load(
+                       std::memory_order_acquire) == 0;
+        };
+        if (ready(&pending_)) return;
+        if (WorkStealingPool::current().pool == &pool_) {
+            pool_.help_until(ready, &pending_);
+        } else {
+            pool_.sleep_until(ready, &pending_);
+        }
+    }
+
+    WorkStealingPool& pool_;
+    std::atomic<std::size_t> pending_{0};  // tasks not finished
+    std::atomic<bool> failed_{false};
+    std::exception_ptr error_;  // written by the task that set failed_
+};
 
 }  // namespace thread_pool
