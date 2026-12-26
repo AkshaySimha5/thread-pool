@@ -57,7 +57,8 @@
 - [ ] Lock-free (Chase-Lev) queues for it
 - [x] `post` latency beside large batches: `post_batch` does not split
       them (Stage 17)
-- [ ] Latency percentiles (p50 / p99 / p999) for `submit` round trips
+- [x] Latency percentiles (p50, p99, p99.9) for `submit` round trips and
+      under load (Stage 23)
 - [x] Comparison with oneTBB, Taskflow, BS::thread_pool and Asio
       (Stage 21)
 - [x] `TaskGroup`: waiting for tiny subtasks without futures, 4x to 14x

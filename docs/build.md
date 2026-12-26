@@ -292,6 +292,14 @@ microseconds; the columns are explained at the top of
 .\build\benchmarks\Release\batch_latency.exe
 ```
 
+`benchmarks/latency_bench` (Stage 23) prints percentiles of `submit` round
+trips and of the delay before a task starts under load. It takes no
+arguments, runs for about a minute and also honours `BENCH_PIN`:
+
+```powershell
+.\build\benchmarks\Release\latency_bench.exe
+```
+
 A pinned row shows `pin=same` or `pin=cross` in its label. A layout needs
 enough cores in the group (the 9900X has six per group, so `same` allows
 up to five workers); otherwise the benchmark is skipped with an error.
@@ -461,7 +469,13 @@ pinned runs; the Stage 18 chart came from:
 .\.venv\Scripts\python tools\plot_bench.py --libraries --prefix libraries --out docs\figures "docs\results\stage21_libraries_same_*.txt"
 ```
 
-It draws the benchmarks and libraries it finds; the Stage 22 chart came from:
+`--latency` plots `latency_bench`; the Stage 23 chart came from:
+
+```powershell
+.\.venv\Scripts\python tools\plot_bench.py --latency --prefix latency --out docs\figures "docs\results\stage23_latency_none_*.txt"
+```
+
+`--libraries` draws the benchmarks and libraries it finds; the Stage 22 chart came from:
 
 ```powershell
 .\.venv\Scripts\python tools\plot_bench.py --libraries --prefix task_group --out docs\figures "docs\results\stage22_wait_same_*.txt"

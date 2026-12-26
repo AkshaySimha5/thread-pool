@@ -203,8 +203,21 @@ against Skip isolates spinning. How to run: see
     as in Stage 20 (`stage22_cost_*`). The parts of a future: one run of
     0.25 s per cell of a small separate program, no cv
     (`stage22_parts_*`).
+  - **Stage 23, latency percentiles**: `latency_bench`, which explains its
+    method at the top of the file. Per row and invocation 20,000 round trips
+    without and 10,000 with a pause, 18,000 delays under load at 1 worker and
+    36,000 at 4 and 12, in blocks that run in random order. All pools get the
+    same arrival times; every invocation draws new ones, so under load
+    compare a pool with "ideal" and not one invocation with another.
+    3 invocations per toolchain and layout, not pinned and pinned
+    (`stage23_latency_*`). The cv rule does not apply to percentiles; a
+    finding must show in all 3 invocations. The clock ticks every 0.1 µs.
+    Checks of the method: for one worker, the mean delays (53 to 56 and 181
+    to 214 µs in a trial run) match queueing theory (50 and 200 µs plus the
+    pool's own cost), and stalls of 5 ms built in on purpose show at full
+    length, while measuring from the actual `submit` showed about half.
 - Raw output of every stage is in [docs/results/](results/), one set
-  of files per stage (`stage1_*` to `stage22_*`); the tables in
+  of files per stage (`stage1_*` to `stage23_*`); the tables in
   [benchmark-results.md](benchmark-results.md) were copied from those files.
 - **Runs that overlapped with another benchmark run.** The timestamps in
   the raw output show two benchmark processes running at the same time on

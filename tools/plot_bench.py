@@ -15,6 +15,7 @@ Usage (from the repo root, with the venv active):
     python tools/plot_bench.py --steal --prefix fork_join "docs/results/stage18_steal_*.txt"
     python tools/plot_bench.py --sort --prefix sort "docs/results/stage20_sort_*.txt"
     python tools/plot_bench.py --libraries --prefix libraries "docs/results/stage21_libraries_same_*.txt"
+    python tools/plot_bench.py --latency --prefix latency "docs/results/stage23_latency_none_*.txt"
 
 --bench picks the benchmark (default BM_Throughput_Futures) and writes one
 chart per metric. --ratio NUM DEN writes a single chart of NUM's throughput
@@ -25,6 +26,7 @@ tasks per call, from the pinned runs (text logs with _same_ or _cross_ in the na
 ThreadPool against StealPool, from the pinned runs.
 --sort writes a single chart of BM_ParallelSort's speed-up over BM_StdSort.
 --libraries writes a single chart of library_bench's throughput by worker count.
+--latency writes a single chart of latency_bench's percentiles with 4 workers.
 
 Patterns are expanded by the script itself, because PowerShell does not expand
 globs for native programs. Toolchain and invocation are taken from the file name
@@ -518,6 +520,56 @@ def plot_libraries(paths: list[Path], out: Path) -> bool:
     return True
 
 
+LATENCY_RE = re.compile(r"^(\S+)\s+(busy|pause|load \d+%)\s+(\d+)\s+\d+\s+[\d.]+\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s")
+LATENCY_POOLS = {"(ideal)": ("ideal pool (computed)", TEXT_2, "--"),
+                 "ThreadPool": ("ThreadPool", COLOR["ThreadPool"], "-"),
+                 "WorkStealingPool": ("WorkStealingPool", STEAL_COLOR, "-"),
+                 "SpinPool": ("SpinPool", COLOR["SpinPool"], "-")}
+LATENCY_MODES = {"busy": "round trip, no pause", "load 50%": "start delay, 50% load"}
+
+
+def plot_latency(paths: list[Path], out: Path) -> bool:
+    """latency_bench percentiles with 4 workers; one line per pool and invocation."""
+    runs: dict[str, list[dict]] = defaultdict(list)
+    for path in paths:
+        rows = {(m.group(1), m.group(2)): [float(m.group(i)) for i in (4, 5, 6)]
+                for line in path.read_text(encoding="utf-8", errors="replace").splitlines()
+                if (m := LATENCY_RE.match(line)) and m.group(3) == "4"}
+        if rows:
+            runs[toolchain_of(path)].append(rows)
+    if not runs:
+        return False
+    toolchains = [tc for tc in TOOLCHAINS if tc in runs]
+    fig, axes = plt.subplots(len(LATENCY_MODES), len(toolchains), sharex=True, sharey="row",
+                             figsize=(4.2 * len(toolchains), 6.4), squeeze=False)
+    for row, (mode, label) in zip(axes, LATENCY_MODES.items()):
+        for ax, tc in zip(row, toolchains):
+            for rows in runs[tc]:
+                for pool, (_name, color, style) in LATENCY_POOLS.items():
+                    if (pool, mode) in rows:
+                        ax.plot(range(3), rows[pool, mode], style, color=color, linewidth=1.2,
+                                marker="o", markersize=5, markeredgecolor="white", zorder=3)
+            ax.set_title(f"{TOOLCHAIN_LABEL[tc]}, {label}", color=TEXT, fontsize=11, loc="left")
+            style_axes(ax, "log", [1, 2, 4])
+            ax.set_xscale("linear")
+            ax.set_yscale("linear")
+            ax.set_xticks(range(3), ["p50", "p99", "p99.9"])
+            ax.set_xlim(-0.2, 2.2)
+        row[0].set_ylim(bottom=0)  # shared by the row; after all of its data
+        row[0].set_ylabel("Microseconds", color=TEXT_2, fontsize=9)
+    handles = [plt.Line2D([], [], color=c, linewidth=2, linestyle=s, label=n)
+               for n, c, s in LATENCY_POOLS.values()]
+    fig.legend(handles=handles, loc="upper center", ncol=len(handles), frameon=False,
+               fontsize=9, labelcolor=TEXT, bbox_to_anchor=(0.5, 1.0))
+    fig.tight_layout(rect=(0, 0, 1, 0.95))
+    fig.patch.set_facecolor("white")
+    fmt = out.suffix.lstrip(".")
+    fig.savefig(out, format=fmt, dpi=110,
+                metadata={"Date": None} if fmt == "svg" else None)
+    plt.close(fig)
+    return True
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -532,6 +584,8 @@ def main() -> None:
                     help="plot post_batch / post throughput by tasks per call instead")
     ap.add_argument("--libraries", action="store_true",
                     help="plot library_bench by worker count instead")
+    ap.add_argument("--latency", action="store_true",
+                    help="plot latency_bench percentiles with 4 workers instead")
     ap.add_argument("--sort", action="store_true",
                     help="plot the parallel sort's speed-up over std::sort instead")
     ap.add_argument("--steal", action="store_true",
@@ -558,6 +612,12 @@ def main() -> None:
         out = target("throughput")
         if not plot_libraries(paths, out):
             raise SystemExit("no library_bench results matched")
+        print(f"wrote {out}")
+        return
+    if args.latency:
+        out = target("percentiles")
+        if not plot_latency(paths, out):
+            raise SystemExit("no latency_bench results matched")
         print(f"wrote {out}")
         return
     if args.sort:

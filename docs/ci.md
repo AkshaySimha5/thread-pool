@@ -39,7 +39,11 @@ A GitHub Actions workflow builds and runs
 `post_terminate_test`, `post_batch_terminate_test`, the same four pool
 tests for `WorkStealingPool`, `work_stealing_pool_test`,
 `baseline_pool_test`) on every push to `main`. Run #25 (commit `276afc4`,
-Stage 21) passed all 11 jobs. Earlier milestones: run #24 (commit `372d5f8`),
+Stage 21) passed all 11 jobs. Run #26 (commit `dafd081`, Stage 22) failed in
+the two ThreadSanitizer jobs and passed the other 9. The likely cause is a
+timing assumption in `work_stealing_pool_test`: slowing the pool's search
+down on 4 CPUs made the test fail in the same step every time, and the test
+was corrected. Earlier milestones: run #24 (commit `372d5f8`),
 the first with `WorkStealingPool::wait` (Stage 20); run #23 (commit `b55d886`), the first with `WorkStealingPool`
 (Stage 19); run #22 (commit `24ccc47`, Stage 18); run #21 (commit `3a9f420`, Stage 17); run #20 (commit `6ed1bc8`), the first
 passing run with `post_batch` (Stage 16); run #18 (commit `b4375a9`, Stage 15); run #17 (commit

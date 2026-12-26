@@ -92,10 +92,19 @@ tasks are empty, so the numbers show scheduling cost only.
 - **Waiting for tiny subtasks:** `TaskGroup` is roughly level with oneTBB at
   up to 4 workers on GCC and Clang. At 24 workers oneTBB is well ahead on
   every toolchain.
+- **Latency:** a round trip to sleeping workers typically takes 6 to
+  12 µs, and the slowest 1 in 1,000 take 21 to 38 µs.
 - **One submitting thread is the limit:** with empty tasks from a single
   thread, both pools get slower as workers are added.
 
+Speed-up of the parallel sort over `std::sort`:
+
 ![Speed-up of the parallel sort over std::sort](docs/figures/sort_speedup.svg)
+
+Latency with 4 workers: p50 is the typical case, p99 the slowest 1 in 100,
+p99.9 the slowest 1 in 1,000. `SpinPool` exists only in the benchmarks.
+
+![Latency percentiles with 4 workers](docs/figures/latency_percentiles.svg)
 
 ## Documentation
 

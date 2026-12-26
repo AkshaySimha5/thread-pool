@@ -1,0 +1,32 @@
+pin=same, times in microseconds
+pool              mode      workers  samples      mean       p50       p99     p99.9       max   load
+(inline)          busy            1    20000      0.29      0.30      0.50      0.50      21.7
+(inline)          pause           1    10000      0.29      0.30      0.50      2.20       5.3
+(ideal)           load 50%        1    18000     51.79      1.75    347.35    531.97     646.4    50%
+(ideal)           load 80%        1    18000    211.85    128.71   1155.90   1654.98    1859.8    80%
+ThreadPool        busy            1    20000      8.73      8.30     11.60     26.90      69.3
+ThreadPool        pause           1    10000      9.80      8.80     16.10     40.20     352.7
+ThreadPool        load 50%        1    18000     56.99      8.82    355.75    540.44     654.6    50%
+ThreadPool        load 80%        1    18000    219.99    135.74   1174.49   1677.62    1879.3    80%
+WorkStealingPool  busy            1    20000      8.74      8.60     11.60     27.80     207.1
+WorkStealingPool  pause           1    10000      9.89      8.80     16.10     38.20     111.1
+WorkStealingPool  load 50%        1    18000     56.78      8.39    355.75    539.06     654.4    50%
+WorkStealingPool  load 80%        1    18000    665.12    148.44  15692.14  20609.37   20838.1    80%
+SpinPool          busy            1    20000      4.44      3.20      8.20     19.20      37.7
+SpinPool          pause           1    10000     10.58      8.50     15.70     45.50    9999.0
+SpinPool          load 50%        1    18000     56.68      8.33    353.20    539.36     656.2    50%
+SpinPool          load 80%        1    18000    221.18    136.12   1180.85   1679.86    1877.4    80%
+(ideal)           load 50%        4    36000      5.04      0.00     71.15    121.38     182.1    50%
+(ideal)           load 80%        4    36000     40.48     15.14    249.10    355.84     432.8    80%
+ThreadPool        busy            4    20000      8.97      8.90     10.30     24.00     152.1
+ThreadPool        pause           4    10000     10.35      9.10     16.20     29.50     151.3
+ThreadPool        load 50%        4    36000      9.88      4.88     77.76    130.86     189.1    50%
+ThreadPool        load 80%        4    36000     46.68     21.02    267.12    401.67     699.6    80%
+WorkStealingPool  busy            4    20000      9.20      9.00     12.10     26.00    1042.0
+WorkStealingPool  pause           4    10000     11.41      9.20     16.50     83.00    2057.8
+WorkStealingPool  load 50%        4    36000     18.97      4.91    156.48   1643.20    2291.7    50%
+WorkStealingPool  load 80%        4    36000     47.93     21.40    282.17    451.32    1036.0    80%
+SpinPool          busy            4    20000      6.64      1.70     28.00     35.40     363.8
+SpinPool          pause           4    10000     13.32      9.00     16.80    161.10   21019.8
+SpinPool          load 50%        4    36000     11.66      4.80     82.11   1130.18    2042.8    50%
+SpinPool          load 80%        4    36000     52.33     20.91    451.56    811.76    1099.5    80%

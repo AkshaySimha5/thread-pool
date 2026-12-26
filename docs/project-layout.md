@@ -33,6 +33,8 @@ benchmarks/
     library_bench.cpp      both pools against oneTBB, Taskflow,
                            BS::thread_pool and Asio (Stage 21, off by
                            default)
+    latency_bench.cpp      percentiles of round trips and of start delays
+                           under load (Stage 23)
     batch_latency.cpp      how long single posts wait while another thread
                            posts large batches (Stage 17)
 docs/build.md              build, test, sanitizer and benchmark commands

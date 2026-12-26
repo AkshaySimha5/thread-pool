@@ -45,7 +45,11 @@ target_link_libraries(batch_latency PRIVATE thread_pool)
 add_executable(sort_bench sort_bench.cpp)
 target_link_libraries(sort_bench PRIVATE thread_pool benchmark::benchmark)
 
-set(_bench_targets micro_bench layout_probe batch_latency sort_bench)
+# Stage 23: percentiles of round trips and of start delays under load.
+add_executable(latency_bench latency_bench.cpp)
+target_link_libraries(latency_bench PRIVATE thread_pool)
+
+set(_bench_targets micro_bench layout_probe batch_latency sort_bench latency_bench)
 
 # Stage 21: the pools against established libraries. Off by default; nothing
 # else in the project uses these libraries.

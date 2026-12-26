@@ -395,6 +395,31 @@ cv under 5%.
   5% slower. The median over all 18 rows is 1.00x for each of the four
   benchmarks, and the rows spread as widely in the control. Many rows are
   unstable, so a small change in a single row could go unnoticed.
+- **Stage 23: a typical round trip to sleeping workers takes 6 to 12 µs,
+  the slowest 1 in 100 take 13 to 24 µs and the slowest 1 in 1,000 21 to
+  38 µs** (*reproduced*, not pinned). `ThreadPool` and `WorkStealingPool`
+  do not differ clearly, and the number of workers hardly matters. Most of
+  this is the wake-up: on MSVC with 1 worker and no pause, where the worker
+  seldom falls asleep, the typical round trip takes 0.8 µs.
+- **Stage 23: under load, most of the delay is not the pool's.** With tasks
+  of 100 µs at 50% and 80% load, both pools add about 4 to 11 µs to the mean
+  delay of an ideal pool (*reproduced*; one invocation of `ThreadPool` on GCC
+  at 12 workers added 16 µs). The slowest 1 in 100 wait 76 to 364 µs at 50%
+  load with 1 and 4 workers, but in an ideal pool nearly as long, because
+  tasks sometimes arrive close together. The pool shows most at 12 workers
+  and 50% load on GCC and Clang: p99 is 29 to 33 µs against 10 to 12 µs.
+- **Stage 23: an average would hide what spinning does** (*reproduced*). On
+  GCC and Clang with 4 and 12 workers and no pause between round trips,
+  `SpinPool`'s typical round trip is about 3x to 4x faster than
+  `ThreadPool`'s (2.6 to 3.4 µs against 9.8 to 11.2 µs), but its slowest 1 in
+  100 is about twice as slow (34 to 45 µs against 17 to 22 µs). On MSVC it is
+  faster in both. After a pause longer than it spins, the advantage is gone
+  on GCC and Clang.
+- **Stage 23: pinning causes rare long stalls.** 93 of 432 pinned rows
+  contain a task that took over 1 ms longer than ideal, against 0 of 324
+  rows that were not pinned. A pinned thread cannot move when something else
+  takes its core, which would explain it; the cause was not traced. Pinning
+  steadies averages (Stage 11) but is wrong for measuring the slowest cases.
 - **Stage 13: on MSVC the throughput level at 2 and 4 workers is set by
   where the pool sits relative to a cache line** (*reproduced*: 7
   processes, two probe builds, the same fast offsets in each). With the
@@ -611,6 +636,8 @@ cv under 5%.
   submit-and-wait round trips that hang on a lost wakeup or a skipped
   needed notify.
 
+- The latency rows (Stage 23) have one submitting thread that never sleeps,
+  and tasks of one length. A p99.9 rests on 10 to 36 samples per invocation.
 - The library comparison (Stage 21) covers one way of using each library, on
   Windows. The calls are the ones their documentation gives for the job, but
   a library's authors might tune it further. With MinGW, oneTBB and Asio need
