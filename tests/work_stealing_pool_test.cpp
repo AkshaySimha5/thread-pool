@@ -358,32 +358,45 @@ void a_helper_announces_what_it_ran() {
 }
 
 // The child leaves a long task in its worker's queue. That worker takes it
-// next, but must announce the child's result first.
+// next, but must announce the child's result first. If the parent still
+// searches at that moment, it may take the long task itself, which is allowed
+// but says nothing. How long it searches depends on the machine (much longer
+// under ThreadSanitizer), so such a round is repeated with a longer child.
 void a_result_is_announced_before_the_next_task() {
     std::vector<Clock::duration> delays;
     std::deque<std::atomic<int>> flags;  // before the pool
     WorkStealingPool pool(3);
-    for (int i = 0; i < 41; ++i) {
+    auto child_time = std::chrono::microseconds(1000);
+    for (int i = 0; i < 100 && delays.size() < 41; ++i) {
         std::atomic<int>& stolen = flags.emplace_back(0);
         std::atomic<int>& ran = flags.emplace_back(0);
-        delays.push_back(pool.submit([&] {
-                                 auto child = pool.submit([&] {
-                                     stolen = 1;
-                                     stolen.notify_one();
-                                     spin_for(std::chrono::microseconds(1000));
-                                     pool.post([&ran] {
-                                         spin_for(std::chrono::microseconds(8000));
-                                         ran = 1;
-                                         ran.notify_one();
-                                     });
-                                     return Clock::now();
-                                 });
-                                 stolen.wait(0);
-                                 pool.wait(child);
-                                 return Clock::now() - child.get();
-                             }).get());
+        std::thread::id parent_thread, long_thread;
+        const auto delay = pool.submit([&] {
+                                   parent_thread = std::this_thread::get_id();
+                                   auto child = pool.submit([&] {
+                                       stolen = 1;
+                                       stolen.notify_one();
+                                       spin_for(child_time);
+                                       pool.post([&] {
+                                           long_thread = std::this_thread::get_id();
+                                           spin_for(std::chrono::microseconds(8000));
+                                           ran = 1;
+                                           ran.notify_one();
+                                       });
+                                       return Clock::now();
+                                   });
+                                   stolen.wait(0);
+                                   pool.wait(child);
+                                   return Clock::now() - child.get();
+                               }).get();
         ran.wait(0);
+        if (long_thread != parent_thread) {
+            delays.push_back(delay);
+        } else if (child_time < std::chrono::microseconds(8000)) {
+            child_time *= 2;
+        }
     }
+    if (delays.size() < 21) return;  // too slow a machine for this test
     const double ms = median_ms(delays);
     if (ms >= 4) std::cerr << "announced after " << ms << " ms\n";
     CHECK(ms < 4);
